@@ -1,6 +1,11 @@
 export async function runPhase1Checks({ check, assert, io, bundle, srcDir, temp, join }) {
   const vertex = await bundle(join(srcDir, 'lib', 'vertexEdit.ts'), join(temp, 'vertex.mjs'));
   const prop = await bundle(join(srcDir, 'lib', 'propertyEdit.ts'), join(temp, 'prop.mjs'));
+  check('Unchanged vertex does not create an edit; geometry edits invalidate DXF metadata', () => {
+    const e = { kind: 'LineString', coordinates: [[0,0],[1,1]], dxfPolyline: { valid: true } };
+    assert(vertex.moveVertex(e, 0, 0, [0,0]) === e, 'unchanged vertex returns original');
+    assert(!vertex.moveVertex(e, 0, 0, [2,2]).dxfPolyline.valid && e.dxfPolyline.valid, 'metadata invalidated immutably');
+  });
   check('Typed property edits validate, cancel and stay bound to the original selection', () => {
     assert(prop.parsePropertyInput(2, '3').value === 3, 'number preserved');
     assert(prop.parsePropertyInput(true, 'false').value === false, 'boolean preserved');

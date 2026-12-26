@@ -488,7 +488,7 @@ export default function App() {
         projectRef.current = reverted;
         setProject(reverted);
         if (issues.length > 0) { log(`ویرایش راس رد شد: ${issues.join('؛ ')}`, 'err'); }
-        else commit(d => patchEntity(d, before.id, { coordinates: after.coordinates }), 'ویرایش راس');
+        else if (JSON.stringify(before.coordinates) !== JSON.stringify(after.coordinates)) commit(d => patchEntity(d, before.id, { coordinates: after.coordinates }), 'ویرایش راس');
       }
       setVertexDrag(null);
       return;
@@ -899,6 +899,7 @@ export default function App() {
     const address = flatVertexAddress(e, idx);
     if (!address) { log('شماره رأس نامعتبر است.', 'err'); return; }
     const candidate = moveVertex(e, address.partIndex, address.vertexIndex, ll);
+    if (candidate === e) return;
     const issues = validateEditorEntity(candidate, project.meta.projectCrs);
     if (issues.length > 0) { log(`ویرایش راس رد شد: ${issues.join('؛ ')}`, 'err'); return; }
     commit(d => patchEntity(d, e.id, { coordinates: candidate.coordinates }), 'ویرایش راس (عددی)');

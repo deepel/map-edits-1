@@ -4,8 +4,10 @@ export function moveVertex(entity: EditorEntity, partIndex: number, vertexIndex:
   if (!Number.isInteger(partIndex) || !Number.isInteger(vertexIndex) || partIndex < 0 || vertexIndex < 0 || point.length < 2 || !point.slice(0, 2).every(Number.isFinite)) return entity;
   let coordinates: EditorEntity['coordinates'];
   const p = [point[0], point[1]];
+  const same = (v: number[]) => v[0] === p[0] && v[1] === p[1];
   const replace = (ring: number[][], i: number): number[][] | null => {
     if (i >= ring.length) return null;
+    if (same(ring[i])) return ring;
     const next = ring.slice();
     const closed = ring.length > 1 && ring[0][0] === ring.at(-1)![0] && ring[0][1] === ring.at(-1)![1];
     next[i] = p;
@@ -15,17 +17,18 @@ export function moveVertex(entity: EditorEntity, partIndex: number, vertexIndex:
   };
   if (entity.kind === 'Point') {
     if (partIndex || vertexIndex) return entity;
+    if (same(entity.coordinates as number[])) return entity;
     coordinates = p;
   } else if (entity.kind === 'LineString') {
     if (partIndex) return entity;
     const next = replace(entity.coordinates as number[][], vertexIndex);
-    if (!next) return entity;
+    if (!next || next === entity.coordinates) return entity;
     coordinates = next;
   } else if (entity.kind === 'Polygon') {
     const rings = entity.coordinates as number[][][];
     if (!rings[partIndex]) return entity;
     const next = replace(rings[partIndex], vertexIndex);
-    if (!next) return entity;
+    if (!next || next === rings[partIndex]) return entity;
     const copy = rings.slice(); copy[partIndex] = next; coordinates = copy;
   } else {
     const polys = entity.coordinates as number[][][][];
@@ -35,7 +38,7 @@ export function moveVertex(entity: EditorEntity, partIndex: number, vertexIndex:
     for (let i = 0; i < polys.length; i++) {
       if (remaining < polys[i].length) {
         const next = replace(polys[i][remaining], vertexIndex);
-        if (!next) return entity;
+        if (!next || next === polys[i][remaining]) return entity;
         copy[i] = polys[i].slice(); copy[i][remaining] = next; found = true; break;
       }
       remaining -= polys[i].length;
