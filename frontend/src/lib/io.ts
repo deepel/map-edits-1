@@ -353,11 +353,39 @@ export function importDxfText(text: string, filename: string, projectCrsRef: { v
       const ep: Array<{ code: number; value: string }> = [];
       let j = i + 1;
       while (j < pairs.length && pairs[j].code !== 0) { ep.push(pairs[j]); j++; }
+      if (etype === 'POLYLINE') {
+        const flags = Number(ep.find(p => p.code === 70)?.value || 0);
+        const vertices: Array<Array<{ code: number; value: string }>> = [];
+        while (j < pairs.length && pairs[j].code === 0 && pairs[j].value === 'VERTEX') {
+          let end = j + 1;
+          while (end < pairs.length && pairs[end].code !== 0) end++;
+          vertices.push(pairs.slice(j + 1, end));
+          j = end;
+        }
+        const hasSeqend = j < pairs.length && pairs[j].code === 0 && pairs[j].value === 'SEQEND';
+        if (hasSeqend) {
+          j++;
+          while (j < pairs.length && pairs[j].code !== 0) j++;
+        }
+        const mesh = (flags & (16 | 64 | 8)) !== 0 || vertices.some(v => (Number(v.find(p => p.code === 70)?.value || 0) & (64 | 128 | 32)) !== 0);
+        if (mesh || !hasSeqend || vertices.length < 2) {
+          skipped++;
+          byType['unsupported:POLYLINE'] = (byType['unsupported:POLYLINE'] || 0) + 1;
+          errors.push(mesh ? 'POLYLINE 3D/mesh/polyface پشتیبانی نمی‌شود.' : 'POLYLINE ناقص یا بدون VERTEX/SEQEND است.');
+        } else {
+          try {
+            const out = dxfEntityToEditor('POLYLINE', [...ep, ...vertices.flat()], filename, normalizedSourceCrs, layerNames, projectCrsRef);
+            if (out && out !== 'unsupported') { entities.push(out); byType[out.kind] = (byType[out.kind] || 0) + 1; }
+            else { skipped++; errors.push('POLYLINE نامعتبر است.'); }
+          } catch (e: any) { skipped++; errors.push('POLYLINE: ' + (e?.message || 'خطا')); }
+        }
+        i = j; continue;
+      }
       try {
         const out = dxfEntityToEditor(etype, ep, filename, normalizedSourceCrs, layerNames, projectCrsRef);
         if (out === 'unsupported') { skipped++; byType[`unsupported:${etype}`] = (byType[`unsupported:${etype}`] || 0) + 1; errors.push(`موجودیت ${etype} پشتیبانی نمی‌شود و رد شد.`); }
         else if (out) { entities.push(out); byType[out.kind] = (byType[out.kind] || 0) + 1; }
-        else { skipped++; }
+        else { skipped++; errors.push(`${etype}: موجودیت نامعتبر یا ناقص است.`); }
       } catch (e: any) {
         skipped++; errors.push(`${etype}: ${e?.message || 'خطا'}`);
       }

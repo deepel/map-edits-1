@@ -450,6 +450,8 @@ check('Editor has no survey write calls and health keeps surveyWriteAccess:false
   }
 });
 
+const { runPhase1Checks } = await import('./phase1-checks.mjs');
+await runPhase1Checks({ check, assert, io, bundle, srcDir, temp, join });
 rmSync(temp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
