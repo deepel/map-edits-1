@@ -11,6 +11,13 @@
   --danger: #c96f6f;
   --font: "Segoe UI", Tahoma, Arial, sans-serif;
 }
+/* Phase 3a shell */
+:root {
+  --bg: #222933; --bg2: #2b323d; --bg3: #3b4453; --panel: #303844;
+  --line: #505a6b; --line2: #505a6b; --text: #e8ebef; --muted: #aeb6c2;
+  --accent: #0696d7; --canvas: #212830; --hover: #4a5567;
+  --font: "Segoe UI", Vazirmatn, Tahoma, Arial, sans-serif;
+}
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 body { font-family: var(--font); background: var(--bg); color: var(--text); font-size: 13px; direction: rtl; }
@@ -142,3 +149,53 @@ input, select, textarea { background: #1c2025; border: 1px solid var(--line2); p
   .main { grid-template-columns: 220px 1fr; grid-template-rows: 1fr auto; }
   .rightPanel { grid-column: 1 / 3; grid-row: 2; max-height: 220px; }
 }
+
+/* Desktop CAD workspace */
+.topbar { height:32px; min-height:32px; padding:0 10px; gap:12px; background:var(--bg); }
+.brand { font-size:12px; font-weight:600; }
+.topActions { margin:0; gap:2px; padding-right:10px; border-right:1px solid var(--line); }
+.topActions button { width:27px; height:26px; padding:5px; background:transparent; border:1px solid transparent; }
+.topActions svg, .ribbonCommand svg { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.menus { margin-left:auto; }
+.menuBtn { padding:3px 8px; }
+.menuDrop { left:0; right:auto; }
+.ribbon { flex:0 0 auto; background:#3b4453; border-bottom:1px solid var(--line); overflow:hidden; }
+.ribbonTabs { display:flex; height:30px; align-items:stretch; padding:0 8px; background:var(--bg2); border-bottom:1px solid var(--line); }
+.ribbonTabs button { background:transparent; border:0; border-bottom:2px solid transparent; padding:0 15px; color:var(--muted); }
+.ribbonTabs button[aria-selected=true] { border-bottom-color:var(--accent); color:var(--text); background:#3b4453; }
+.ribbonBody { height:92px; display:flex; align-items:stretch; padding:4px 8px; overflow-x:auto; overflow-y:hidden; }
+.ribbonPanel { flex:0 0 auto; display:flex; flex-direction:column; padding:0 8px; border-right:1px solid var(--line); }
+.ribbonCommands { display:flex; flex-wrap:wrap; flex-direction:column; align-content:flex-start; height:66px; gap:1px 3px; }
+.ribbonCommand { border:1px solid transparent; background:transparent; border-radius:2px; display:flex; align-items:center; gap:4px; padding:2px 4px; white-space:nowrap; }
+.ribbonCommand:hover, .ribbonCommand.active { background:var(--hover); border-color:var(--line); }
+.ribbonCommand.active { border-bottom-color:var(--accent); }
+.ribbonCommand.large { flex-direction:column; justify-content:center; height:64px; min-width:48px; }
+.ribbonCommand.large svg { width:28px; height:28px; }
+.ribbonCommand.smallCommand { height:21px; font-size:11px; }
+.ribbonCommand.smallCommand svg { width:16px; height:16px; flex:none; }
+.ribbonPanelTitle { text-align:center; font-size:10px; line-height:15px; color:var(--muted); }
+.documentTabs { flex:0 0 28px; display:flex; align-items:stretch; gap:2px; padding:2px 8px 0; background:var(--bg2); border-bottom:1px solid var(--line); }
+.documentTab { display:flex; align-items:center; padding:0 16px; background:var(--canvas); border:1px solid var(--line); border-bottom:0; font-size:12px; }
+.documentTabs button { padding:0 9px; border:0; background:transparent; }
+.main { grid-template-columns:235px minmax(0,1fr) 260px; }
+.leftPanel, .rightPanel, .bottomPanel { direction:rtl; }
+.panelHeader { min-height:32px; padding:5px 10px; }
+.layerRow { gap:2px; padding:3px 2px; }
+.iconBtn { width:19px; height:21px; border-color:transparent; }
+.layerName { font-size:11px; }
+.viewportWrap { direction:ltr; background:var(--canvas); }
+.viewportTop { padding:4px 8px; min-height:26px; background:var(--bg2); font-size:11px; }
+.viewportMeta { gap:8px; }
+.viewportHint { display:none; }
+.bottomPanel { flex-basis:120px; min-height:100px; max-height:120px; }
+.cmdTabs { padding:1px 8px; direction:ltr; }
+.cmdTab { padding:2px 8px; font-size:11px; }
+.cmdLog { background:#252c35; padding:4px 10px; direction:rtl; }
+.cmdInputRow { direction:ltr; padding:3px 8px; }
+.cmdHints { display:none; }
+.statusBar { min-height:26px; height:26px; gap:10px; padding:0 8px; background:var(--bg2); font-size:11px; }
+.statusAids { display:flex; align-items:center; gap:2px; margin-left:auto; }
+.statusAids button { height:22px; background:transparent; color:var(--muted); padding:0 6px; border:1px solid transparent; }
+.statusAids button[aria-pressed=true] { color:#bce9ff; background:#254b60; border-color:#39728c; }
+.statusSave { color:var(--muted); }
+.topDocument { display:flex; gap:8px; align-items:center; font-size:11px; color:var(--muted); border-left:1px solid var(--line); padding-left:10px; }

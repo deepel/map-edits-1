@@ -9,7 +9,7 @@ import { draftProject, editEntities, editLayers, patchEntity, patchLayer, pushHi
 import { moveVertex, flatVertexAddress } from './lib/vertexEdit';
 
 import { TopBar } from './components/TopBar';
-import { Toolbar } from './components/Toolbar';
+import { Ribbon } from './components/Ribbon';
 import { LayersPanel } from './components/LayersPanel';
 import { EditorDialogs } from './components/EditorDialogs';
 import { CommandPanel } from './components/CommandPanel';
@@ -79,7 +79,19 @@ export default function App() {
   const [panning, setPanning] = useState<{sx:number;sy:number;vcx:number;vcy:number} | null>(null);
   const [vertexDrag, setVertexDrag] = useState<{entityId:string; partIndex:number; vertexIndex:number; startWorld:WorldPt; original:EditorEntity} | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportSize, setViewportSize] = useState({ w: 800, h: 600 });
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      const { width, height } = element.getBoundingClientRect();
+      if (width > 0 && height > 0) setViewportSize({ w: width, h: height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const coordinatesRef = useRef<HTMLSpanElement | null>(null);
   const rendererRef = useRef<ViewportRenderer | null>(null);
   if (!rendererRef.current) rendererRef.current = new ViewportRenderer();
   const workerRef = useRef<Worker | null>(null);
@@ -428,6 +440,7 @@ export default function App() {
   function onPointerMove(e: React.PointerEvent) {
     const clientX = e.clientX, clientY = e.clientY;
     const worldRaw = screenToWorld(clientX, clientY);
+    if (coordinatesRef.current) coordinatesRef.current.textContent = `X,Y: ${formatCoord(worldRaw[0])}, ${formatCoord(worldRaw[1])}`;
     if (panning) {
       const dx = clientX - panning.sx;
       const dy = clientY - panning.sy;
@@ -568,7 +581,7 @@ export default function App() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas) rendererRef.current!.render(canvas, project, view, selectedIds);
-  }, [project, view, selectedIds]);
+  }, [project, view, selectedIds, viewportSize]);
 
   function updateProjectName(name: string) {
     const n = { ...projectRef.current, meta: { ...projectRef.current.meta, name, updatedAt: nowIso() } };
@@ -957,7 +970,7 @@ export default function App() {
   const selectedOne = selectedEntities.length === 1 ? selectedEntities[0] : null;
   const activeLayerName = activeLayer?.name || '-';
   const mouseWorld = hoverSnap?.pt || null;
-  const { w: vpW, h: vpH } = screenSize();
+  const { w: vpW, h: vpH } = viewportSize;
   const cursorWorld = activeCmd?.cursorWorld || null;
   const pointerLabel = cursorWorld ? `${formatCoord(cursorWorld[0])}, ${formatCoord(cursorWorld[1])}` : '-';
   const hiddenCount = useMemo(() => { let n = 0; for (const e of project.entities) if (e.hidden) n++; return n; }, [project.entities]);
@@ -979,9 +992,10 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar invoke={invoke} menuOpen={menuOpen} setMenuOpen={setMenuOpen} newProject={newProject} openProjectFromDraft={openProjectFromDraft} triggerImportGeoJson={triggerImportGeoJson} triggerImportDxf={triggerImportDxf} saveDraftNow={saveDraftNow} openSaveVersion={() => invoke('file.version')} setModal={setModal} doExportAll={() => invoke('output.geojson')} doExportSelectedLayer={doExportSelectedLayer} doExportSelectedEntities={doExportSelectedEntities} doExportZip={doExportZip} visibleOnlyExport={visibleOnlyExport} setVisibleOnlyExport={setVisibleOnlyExport} undo={() => invoke('history.undo')} redo={() => invoke('history.redo')} deleteSelected={() => invoke('modify.delete')} duplicateSelected={() => invoke('modify.copy')} copyPropsFromFirst={() => invoke('properties.copy')} fitAll={() => invoke('zoom.extents')} zoomToSelection={() => invoke('zoom.selection')} project={project} toggleSetting={toggleSetting} beginTool={invokeTool} moveSelectedVertices={() => invoke('modify.vertex')} splitSelectedPolygons={() => invoke('modify.split')} mergeSelectedPolygons={() => invoke('modify.merge')} quickSelect={() => invoke('select.quick')} hideSelectedEntities={(isolate) => invoke(isolate ? 'select.isolate' : 'select.hide')} showHiddenEntities={() => invoke('select.unhide')} endIsolation={() => invoke('select.endIsolation')} showValidation={showValidation} startShopFromPoint={() => invoke('bazaar.shopFromPoint')} />
-      <Toolbar tool={tool} beginTool={invokeTool} fitAll={() => invoke('zoom.extents')} zoomToSelection={() => invoke('zoom.selection')} duplicateSelected={() => invoke('modify.copy')} deleteSelected={() => invoke('modify.delete')} moveSelectedVertices={() => invoke('modify.vertex')} splitSelectedPolygons={() => invoke('modify.split')} mergeSelectedPolygons={() => invoke('modify.merge')} project={project} toggleSetting={toggleSetting} quickSelect={() => invoke('select.quick')} startShopFromPoint={() => invoke('bazaar.shopFromPoint')} hideSelectedEntities={(isolate) => invoke(isolate ? 'select.isolate' : 'select.hide')} showHiddenEntities={() => invoke('select.unhide')} isolation={isolation} endIsolation={() => invoke('select.endIsolation')} />
-      <div className="main">
+      <TopBar saveState={saveState} invoke={invoke} menuOpen={menuOpen} setMenuOpen={setMenuOpen} newProject={newProject} openProjectFromDraft={openProjectFromDraft} triggerImportGeoJson={triggerImportGeoJson} triggerImportDxf={triggerImportDxf} saveDraftNow={saveDraftNow} openSaveVersion={() => invoke('file.version')} setModal={setModal} doExportAll={() => invoke('output.geojson')} doExportSelectedLayer={doExportSelectedLayer} doExportSelectedEntities={doExportSelectedEntities} doExportZip={doExportZip} visibleOnlyExport={visibleOnlyExport} setVisibleOnlyExport={setVisibleOnlyExport} undo={() => invoke('history.undo')} redo={() => invoke('history.redo')} deleteSelected={() => invoke('modify.delete')} duplicateSelected={() => invoke('modify.copy')} copyPropsFromFirst={() => invoke('properties.copy')} fitAll={() => invoke('zoom.extents')} zoomToSelection={() => invoke('zoom.selection')} project={project} toggleSetting={toggleSetting} beginTool={invokeTool} moveSelectedVertices={() => invoke('modify.vertex')} splitSelectedPolygons={() => invoke('modify.split')} mergeSelectedPolygons={() => invoke('modify.merge')} quickSelect={() => invoke('select.quick')} hideSelectedEntities={(isolate) => invoke(isolate ? 'select.isolate' : 'select.hide')} showHiddenEntities={() => invoke('select.unhide')} endIsolation={() => invoke('select.endIsolation')} showValidation={showValidation} startShopFromPoint={() => invoke('bazaar.shopFromPoint')} />
+      <Ribbon invoke={invoke} tool={tool} />
+      <div className="documentTabs" dir="ltr"><span className="documentTab" dir="auto">{project.meta.name}</span><button onClick={() => invoke('file.new')} aria-label="پروژه جدید" title="پروژه جدید">+</button></div>
+      <div className="main" dir="ltr">
         <LayersPanel project={project} activeLayerName={activeLayerName} addLayer={addLayer} commit={commit} renameLayer={renameLayer} deleteLayer={deleteLayer} setLayerProp={setLayerProp} />
         <Viewport viewportRef={viewportRef} canvasRef={canvasRef} panning={!!panning} panTool={tool === 'pan'}
           width={vpW} height={vpH} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
@@ -1021,17 +1035,18 @@ export default function App() {
       </div>
 
       <CommandPanel cmdTab={cmdTab} setCmdTab={setCmdTab} cmdLog={cmdLog} opLog={opLog} tool={tool} activeCmd={activeCmd} project={project} cmdInputRef={cmdInputRef} cmdText={cmdText} setCmdText={setCmdText} cmdPick={cmdPick} setCmdPick={setCmdPick} cmdSuggestions={cmdSuggestions} cmdFocus={cmdFocus} setCmdFocus={setCmdFocus} runCommand={runCommand} />
-      <div className="statusBar">
-        <span>حالت: {statusMsg}</span>
-        <span>ابزار: {tool}</span>
-        <span>لایه فعال: {activeLayerName}</span>
-        <span>انتخاب: {selectedIds.length}</span>
-        <span>Snap: {[project.settings.snapVertex ? 'Vertex' : null, project.settings.snapEndpoint ? 'Endpoint' : null, project.settings.snapEdge ? 'Edge' : null, project.settings.snapIntersection ? 'Intersection' : null].filter(Boolean).join(', ') || 'Off'}</span>
-        <span>Ortho: {project.settings.ortho ? 'On' : 'Off'}</span>
+      <div className="statusBar" dir="ltr">
+        <span ref={coordinatesRef} title="Cursor coordinates">X,Y: -</span>
+        <div className="statusAids">
+          {([
+            ['view.grid', 'Grid', 'gridVisible'], ['aids.ortho', 'Ortho', 'ortho'],
+            ['aids.vertex', 'Vertex', 'snapVertex'], ['aids.endpoint', 'End', 'snapEndpoint'],
+            ['aids.edge', 'Edge', 'snapEdge'], ['aids.intersection', 'Intersect', 'snapIntersection']
+          ] as const).map(([id, label, key]) => <button key={id} aria-pressed={project.settings[key]} onClick={() => invoke(id)}>{label}</button>)}
+        </div>
+        <span title={statusMsg}>Selected: {selectedIds.length}</span>
         <span>CRS: {project.meta.projectCrs}</span>
-        <span>مخفی: {hiddenCount}</span>
-        <span>ذخیره: {saveState === 'saved' ? 'OK' : saveState}</span>
-        <span>تاریخچه: {history.past.length}/{history.future.length}</span>
+        <span className="statusSave">{saveState === 'saved' ? 'Saved' : saveState}</span>
       </div>
 
       <input ref={importInputRef} type="file" accept=".geojson,.json,application/geo+json,application/json" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) void handleImportFile(f, 'geojson'); }} />

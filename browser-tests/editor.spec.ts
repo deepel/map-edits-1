@@ -1,6 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 
 test('editor smoke and visual baseline', async ({ page }, info) => {
   const errors: string[] = [];
@@ -8,13 +6,11 @@ test('editor smoke and visual baseline', async ({ page }, info) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  const mode = process.env.CAD_VISUAL_MODE || 'baseline';
-  const dir = join(process.cwd(), 'browser-tests', 'screenshots', mode);
-  await mkdir(dir, { recursive: true });
-  const image = await page.screenshot({ path: join(dir, info.project.name + '.png'), animations: 'disabled' });
-  if (mode !== 'baseline') {
-    expect(image).toMatchSnapshot(info.project.name + '.png', { maxDiffPixels: 20 });
-  }
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('region', { name: 'Ribbon' })).toBeVisible();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const image = await page.screenshot({ animations: 'disabled' });
+  expect(image).toMatchSnapshot(info.project.name + '.png', { maxDiffPixels: 20 });
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Import GeoJSON...' })).toBeVisible();
   await page.getByRole('button', { name: 'Draw', exact: true }).click();
@@ -39,12 +35,15 @@ test('editor smoke and visual baseline', async ({ page }, info) => {
   await command.press('Enter');
   await expect(viewport).toContainText('خط:');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'افزودن لایه' }).count().then(n => expect(n).toBe(1));
+  await expect(page.getByRole('button', { name: 'افزودن لایه' })).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Insert' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Insert' }).getByRole('button', { name: 'Import GeoJSON...' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Home' }).click();
   await page.getByRole('button', { name: 'View', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Zoom Extents' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Zoom Extents' }).click();
   page.once('dialog', dialog => dialog.accept('Smoke layer'));
-  await page.getByRole('button', { name: 'افزودن لایه' }).click();
+  await page.locator('.leftPanel').getByRole('button', { name: 'افزودن لایه' }).click();
   await expect(page.getByRole('button', { name: 'Smoke layer' })).toBeVisible();
   expect(errors).toEqual([]);
 });

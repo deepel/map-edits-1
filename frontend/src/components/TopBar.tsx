@@ -1,6 +1,7 @@
 import type { EditorProject } from '../types';
 import type { Tool } from '../editorTypes';
 interface Props {
+ saveState: 'saved' | 'unsaved' | 'saving' | 'failed';
  invoke: (id: string) => void;
  menuOpen: string | null; setMenuOpen: (v: string | null) => void; project: EditorProject; visibleOnlyExport: boolean; setVisibleOnlyExport: React.Dispatch<React.SetStateAction<boolean>>; setModal: (v: any) => void; beginTool: (v: Tool) => void; toggleSetting: (v: keyof EditorProject['settings']) => void; hideSelectedEntities: (v?: boolean) => void; endIsolation: () => void;
  newProject: () => void;
@@ -28,9 +29,19 @@ interface Props {
  showValidation: () => void;
  startShopFromPoint: () => void;
 }
-export function TopBar({ invoke, menuOpen, setMenuOpen, newProject, openProjectFromDraft, triggerImportGeoJson, triggerImportDxf, saveDraftNow, openSaveVersion, setModal, doExportAll, doExportSelectedLayer, doExportSelectedEntities, doExportZip, visibleOnlyExport, setVisibleOnlyExport, undo, redo, deleteSelected, duplicateSelected, copyPropsFromFirst, fitAll, zoomToSelection, project, toggleSetting, beginTool, moveSelectedVertices, splitSelectedPolygons, mergeSelectedPolygons, quickSelect, hideSelectedEntities, showHiddenEntities, endIsolation, showValidation, startShopFromPoint }: Props) { return (<>
-      <div className="topbar">
-        <div className="brand">ویرایشگر نقشه بازار تبریز <span className="brandSub">Standalone 2D CAD</span></div>
+export function TopBar({ saveState, invoke, menuOpen, setMenuOpen, newProject, openProjectFromDraft, triggerImportGeoJson, triggerImportDxf, saveDraftNow, openSaveVersion, setModal, doExportAll, doExportSelectedLayer, doExportSelectedEntities, doExportZip, visibleOnlyExport, setVisibleOnlyExport, undo, redo, deleteSelected, duplicateSelected, copyPropsFromFirst, fitAll, zoomToSelection, project, toggleSetting, beginTool, moveSelectedVertices, splitSelectedPolygons, mergeSelectedPolygons, quickSelect, hideSelectedEntities, showHiddenEntities, endIsolation, showValidation, startShopFromPoint }: Props) { return (<>
+      <div className="topbar" dir="ltr">
+        <div className="brand" dir="rtl">ویرایشگر نقشه بازار تبریز</div>
+        <div className="topActions">
+          {[
+            ['file.new', 'New', 'M5 3h10l4 4v14H5z M14 3v5h5'],
+            ['file.open', 'Open', 'M3 8V5h7l3 3h8l-3 12H3z'],
+            ['file.draft', 'Save', 'M4 3h14l3 3v15H3V3z M7 3v6h10V3 M7 21v-8h10v8'],
+            ['history.undo', 'Undo', 'M9 5 3 11l6 6 M3 11h11a6 6 0 0 1 6 6'],
+            ['history.redo', 'Redo', 'm15 5 6 6-6 6 M21 11H10a6 6 0 0 0-6 6']
+          ].map(([id, label, path]) => <button key={id} onClick={() => invoke(id)} title={label} aria-label={label}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg></button>)}
+        </div>
+        <div className="topDocument"><span dir="auto">{project.meta.name}</span><span className="statusSave">{saveState}</span></div>
         <div className="menus">
           {[
             { id: 'file', label: 'File', items: [
@@ -93,14 +104,9 @@ export function TopBar({ invoke, menuOpen, setMenuOpen, newProject, openProjectF
           ].map(menu => (
             <div key={menu.id} className={`menu ${menuOpen === menu.id ? 'open' : ''}`}>
               <button className="menuBtn" aria-haspopup="menu" aria-expanded={menuOpen === menu.id} onClick={() => setMenuOpen(menuOpen === menu.id ? null : menu.id)}>{menu.label}</button>
-              {menuOpen === menu.id && <div className="menuDrop" role="menu">{menu.items.map((it, idx) => <button key={idx} role="menuitem" className="menuItem" onClick={() => { setMenuOpen(null); it.onClick(); }}>{it.label}</button>)}</div>}
+              {menuOpen === menu.id && <div className="menuDrop" dir="rtl" role="menu">{menu.items.map((it, idx) => <button key={idx} role="menuitem" className="menuItem" onClick={() => { setMenuOpen(null); it.onClick(); }}>{it.label}</button>)}</div>}
             </div>
           ))}
-        </div>
-        <div className="topActions">
-          <button className="btn" onClick={() => invoke('history.undo')} title="Undo (Ctrl+Z)" aria-label="Undo">Undo</button>
-          <button className="btn" onClick={() => invoke('history.redo')} title="Redo (Ctrl+Y)" aria-label="Redo">Redo</button>
-          <button className="btn" onClick={() => invoke('file.draft')} title="ذخیره پیش‌نویس" aria-label="ذخیره پیش‌نویس">ذخیره</button>
         </div>
       </div>
       {menuOpen && <div className="menuBackdrop" onClick={() => setMenuOpen(null)} />}

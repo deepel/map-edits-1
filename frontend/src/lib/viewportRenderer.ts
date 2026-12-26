@@ -61,7 +61,7 @@ export class ViewportRenderer {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#121821';
+    ctx.fillStyle = '#212830';
     ctx.fillRect(0, 0, w, h);
 
     const toScreen = (p: WorldPt) => ({ x: (p[0] - view.cx) * view.zoom + w / 2, y: h / 2 - (p[1] - view.cy) * view.zoom });
@@ -165,19 +165,19 @@ export class ViewportRenderer {
     for (let x = Math.floor(left / step) * step; x <= right && count++ < maxLines; x += step) {
       const sx = toScreen([x, 0]).x;
       const major = Math.abs((x / step) % 5) < 0.001;
-      ctx.strokeStyle = major ? '#2f3f57' : '#233047';
+      ctx.strokeStyle = major ? '#3d4957' : '#303b47';
       ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, h); ctx.stroke();
     }
     count = 0;
     for (let y = Math.floor(bottom / step) * step; y <= top && count++ < maxLines; y += step) {
       const sy = toScreen([0, y]).y;
       const major = Math.abs((y / step) % 5) < 0.001;
-      ctx.strokeStyle = major ? '#2f3f57' : '#233047';
+      ctx.strokeStyle = major ? '#3d4957' : '#303b47';
       ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(w, sy); ctx.stroke();
     }
     if (axes) {
       const o = toScreen([0, 0]);
-      ctx.strokeStyle = '#4a6a88'; ctx.lineWidth = 1;
+      ctx.strokeStyle = '#607589'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(o.x, 0); ctx.lineTo(o.x, h); ctx.moveTo(0, o.y); ctx.lineTo(w, o.y); ctx.stroke();
     }
   }
