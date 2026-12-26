@@ -106,7 +106,7 @@ export function EditorDialogs({modal,setModal,project,importProgress,cancelImpor
           <div className="helpText">
             <p><strong>هدف:</strong> این ابزار ویرایشگر مستقل نقشه 2D برای پروژه بازار تبریز است و به سامانه برداشت متصل نمی‌شود.</p>
             <p><strong>محیط کار:</strong> فرمان‌های رسم و ویرایش در Home، ورود فایل در Insert، پیمایش در View، تنظیمات در Manage، خروجی در Output و ابزار بازار در Bazaar قرار دارند. وضعیت ابزارهای رسم در نوار پایین قابل تغییر است.</p>
-            <p><strong>میانبرها:</strong> V انتخاب، L خط، P پلی‌لاین، M جابجایی، G گرید، Ctrl+Z Undo، Ctrl+Y Redo، Delete حذف، Enter/Space پایان رسم، Esc لغو.</p>
+            <p><strong>میانبرها:</strong> V انتخاب، L خط، P یا PL پلی‌لاین، M جابجایی، F2 تاریخچه، F3 اسنپ، F7 گرید، F8 ارتو، Ctrl+Z Undo، Ctrl+Y Redo، Delete حذف، Enter/Space تأیید، Esc لغو. برای اجرای G از خط فرمان استفاده کنید.</p>
             <p><strong>Import:</strong> GeoJSON/JSON (FeatureCollection، Feature، Geometry، آرایه Featureها) و DXF (LINE/LWPOLYLINE/POLYLINE/CIRCLE/ARC).</p>
             <p><strong>ذخیره:</strong> پیش‌نویس محلی (autosave) جدا از «ذخیره نسخه» است.</p>
             <p><strong>ویرایش هندسه:</strong> تقسیم پلیگون با ترسیم پلیگون برش (Cutter) و ادغام با عملیات union هندسی انجام می‌شود. اگر پلیگون‌ها جدا باشند نتیجه MultiPolygon خواهد بود.</p>

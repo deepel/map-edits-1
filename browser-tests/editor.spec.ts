@@ -47,3 +47,31 @@ test('editor smoke and visual baseline', async ({ page }, info) => {
   await expect(page.getByRole('button', { name: 'Smoke layer' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('phase 3b command grammar and physical shortcuts', async ({ page }) => {
+  await page.goto('/');
+  const command = page.getByLabel('خط فرمان');
+  await command.fill('POLYGON');
+  await command.press('Enter');
+  await expect(page.getByText('Specify first polygon point:')).toBeVisible();
+  const box = (await page.getByLabel('نمای نقشه').boundingBox())!;
+  await page.mouse.click(box.x + box.width * .3, box.y + box.height * .3);
+  await page.mouse.click(box.x + box.width * .5, box.y + box.height * .3);
+  await page.mouse.click(box.x + box.width * .4, box.y + box.height * .5);
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByText('Command:', { exact: true })).toBeVisible();
+  await page.getByLabel('نمای نقشه').focus();
+  await page.keyboard.press('F7');
+  await expect(page.getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('F8');
+  await expect(page.getByRole('button', { name: 'Ortho' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('F3');
+  await expect(page.getByRole('button', { name: 'Vertex' })).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('F3');
+  await expect(page.getByRole('button', { name: 'Vertex' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('F2');
+  await expect(page.locator('.bottomPanel')).toHaveClass(/commandExpanded/);
+  await page.keyboard.press('F2');
+  await expect(page.locator('.bottomPanel')).not.toHaveClass(/commandExpanded/);
+});

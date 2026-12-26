@@ -32,7 +32,7 @@ function title(c: CommandDef) {
 }
 export function Ribbon({ invoke, tool }: { invoke: (id: string) => void; tool: Tool }) {
   const [tab, setTab] = useState('Home');
-  const available = commands.filter(c => !['Status', 'File', 'Help'].includes(c.placement[0]) && c.id !== 'zoom');
+  const available = commands.filter(c => !['Status', 'File', 'Help'].includes(c.placement[0]) && !['zoom', 'view.commandHistory'].includes(c.id));
   const tabs = tabOrder.filter(t => available.some(c => c.placement[0] === t));
   const panels = panelOrder.filter(p => available.some(c => c.placement[0] === tab && c.placement[1] === p));
   const active = (id: string) => ({ select: 'select', pan: 'pan', 'draw.point': 'point', 'draw.line': 'line', 'draw.polyline': 'polyline', 'draw.polygon': 'polygon', 'draw.rect': 'rect', 'draw.circle': 'circle' } as Record<string, string>)[id] === tool;

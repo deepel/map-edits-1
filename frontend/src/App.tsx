@@ -17,7 +17,9 @@ import { Viewport } from './components/Viewport';
 import { QuickSelectDialog } from './components/QuickSelectDialog';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import type { Tool } from './editorTypes';
-import { commandSuggestions, executeCommand, resolveCommand, type CommandContext } from './commands/registry';
+import { commands, commandSuggestions, executeCommand, resolveCommand, shortcutCommand, type CommandContext } from './commands/registry';
+import { promptKeyword } from './commands/prompt';
+import { parseCoordinate } from './commands/coordinates';
 import { applyOrtho } from './lib/ortho';
 import { useEditorKeyboard } from './hooks/useEditorKeyboard';
 import { entityHitFast, layerFlags, selectedBoxIds, snapPointFast, worldBBoxOfIds } from './lib/spatial';
@@ -63,6 +65,7 @@ export default function App() {
   const [cmdPick, setCmdPick] = useState(-1);
   const [cmdLog, setCmdLog] = useState<Array<{text:string;kind?:'err'|'ok'|'info'}>>([{text:'آماده. برای راهنما Help را ببینید یا دستور تایپ کنید.',kind:'info'}]);
   const [cmdTab, setCmdTab] = useState<'commands'|'history'|'active'>('commands');
+  const [commandHistoryExpanded, setCommandHistoryExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [modal, setModal] = useState<any>(null);
   const [history, setHistory] = useState<HistoryState>({past:[],future:[],dropped:0});
@@ -97,6 +100,8 @@ export default function App() {
   const workerRef = useRef<Worker | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const cmdInputRef = useRef<HTMLInputElement | null>(null);
+  const lastCommandRef = useRef('');
+  const savedSnapRef = useRef({ snapVertex: true, snapEndpoint: true, snapEdge: false, snapIntersection: false });
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const dxfInputRef = useRef<HTMLInputElement | null>(null);
   const importModeRef = useRef<'geojson'|'dxf'|null>(null);
@@ -239,11 +244,11 @@ export default function App() {
       log('ویرایش راس لغو شد.');
       return;
     }
-    if (activeCmd) { setActiveCmd(null); log('دستور لغو شد.'); setStatusMsg('لغو شد'); }
+    if (activeCmd || tool !== 'select') { setActiveCmd(null); setTool('select'); setShopPointId(null); log('دستور لغو شد.'); setStatusMsg('لغو شد'); }
     else { setSelectedIds([]); }
   }
 
-  function finishCommand() {
+  function finishCommand(close = false) {
     if (!activeCmd) return;
     if (activeCmd.name === 'cutter') {
       if (activeCmd.points.length < 3) { log('برش باید حداقل ۳ نقطه بسته باشد.', 'err'); return; }
@@ -253,7 +258,7 @@ export default function App() {
       splitWithCutter(cutter);
       return;
     }
-    const pts = activeCmd.points;
+    const pts = close && activeCmd.points.length > 1 ? [...activeCmd.points, activeCmd.points[0]] : activeCmd.points;
     if (activeCmd.name === 'line') {
       if (pts.length < 2) { log('برای خط حداقل ۲ نقطه لازم است.', 'err'); return; }
       createEntityFromWorld('LineString', pts);
@@ -267,6 +272,8 @@ export default function App() {
       createEntityFromWorld('Polygon', pts);
     }
     setActiveCmd(null);
+    setTool('select');
+    setShopPointId(null);
   }
 
   function createEntityFromWorld(kind: GeometryKind, worldPts: WorldPt[]) {
@@ -310,7 +317,7 @@ export default function App() {
   }
 
   function addPointAt(worldRaw: WorldPt) {
-    if (tool === 'point') { createEntityFromWorld('Point', [worldRaw]); return; }
+    if (tool === 'point') { createEntityFromWorld('Point', [worldRaw]); setTool('select'); return; }
     if (tool === 'cutter') {
       const pr = projectRef.current;
       setActiveCmd(cmd => {
@@ -344,6 +351,7 @@ export default function App() {
         commit(d => editEntities(d, arr => { arr.push(ent); }), `ایجاد ${name}`);
         setSelectedIds([ent.id]);
         setActiveCmd(null);
+        setTool('select');
         return;
       }
       setActiveCmd(cmd => {
@@ -532,20 +540,24 @@ export default function App() {
       const target = e.target as HTMLElement | null;
       const tag = (target?.tagName || '').toLowerCase();
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (target as any)?.isContentEditable;
-      if (typing) { if (e.key === 'Escape') { (target as HTMLElement)?.blur?.(); } return; }
+      if (target === cmdInputRef.current && ['F2', 'F3', 'F7', 'F8'].includes(e.code) && !modal) {
+        const shortcut = shortcutCommand(e);
+        if (shortcut) { e.preventDefault(); invoke(shortcut.id); }
+        return;
+      }
+      if (typing || (target?.closest('button, [role=tab], [role=menuitem]') && (e.key === 'Enter' || e.key === ' '))) return;
       if (modal) return;
       if (e.key === 'Escape') { e.preventDefault(); cancelCommand(); return; }
-      if (e.key === 'Enter' || (e.key === ' ' && activeCmd)) { e.preventDefault(); finishCommand(); return; }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); invoke('history.undo'); return; }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); invoke('history.redo'); return; }
-      if (e.key === 'Delete') { e.preventDefault(); invoke('modify.delete'); return; }
-      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        const k = e.key.toLowerCase();
-        if (k === 'v') invoke('select');
-        else if (k === 'p') invoke('draw.polyline');
-        else if (k === 'l') invoke('draw.line');
-        else if (k === 'm') invoke('pan');
-        else if (k === 'g') invoke('view.grid');
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (activeCmd) finishCommand(); else if (lastCommandRef.current) runCommand(lastCommandRef.current);
+        else cmdInputRef.current?.focus();
+        return;
+      }
+      const shortcut = shortcutCommand(e);
+      if (shortcut) { e.preventDefault(); invoke(shortcut.id); return; }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /[a-z]/i.test(e.key)) {
+        e.preventDefault(); setCmdText(e.key.toUpperCase()); cmdInputRef.current?.focus();
       }
   });
 
@@ -597,6 +609,14 @@ export default function App() {
   }
   function commandContext(): CommandContext {
     return { beginTool, fitAll, zoomToSelection, undo, redo, deleteSelected, quickSelect,
+      showCommandHistory: () => { setCmdTab('commands'); setCommandHistoryExpanded(v => !v); },
+      toggleObjectSnap: () => {
+        const p = projectRef.current;
+        const on = p.settings.snapVertex || p.settings.snapEndpoint || p.settings.snapEdge || p.settings.snapIntersection;
+        if (on) savedSnapRef.current = { snapVertex: p.settings.snapVertex, snapEndpoint: p.settings.snapEndpoint, snapEdge: p.settings.snapEdge, snapIntersection: p.settings.snapIntersection };
+        const n = { ...p, settings: { ...p.settings, ...(on ? { snapVertex: false, snapEndpoint: false, snapEdge: false, snapIntersection: false } : savedSnapRef.current) } };
+        projectRef.current = n; setProject(n); scheduleSave();
+      },
       startShopFromPoint, hideSelectedEntities, showHiddenEntities, endIsolation,
       doExportAll, openSaveVersion, log, duplicateSelected, moveSelectedVertices,
       splitSelectedPolygons, mergeSelectedPolygons, copyPropsFromFirst, newProject, openProjectFromDraft,
@@ -608,7 +628,15 @@ export default function App() {
       toggleVisibleExport: () => setVisibleOnlyExport(v => !v) };
   }
 
-  function invoke(id: string) { executeCommand(id, commandContext()); }
+  function invoke(id: string) {
+    if (executeCommand(id, commandContext())) {
+      // Remember drawing commands for Enter/Space without repeating destructive actions.
+      if (['draw.line', 'draw.polyline', 'draw.polygon', 'draw.rect', 'draw.circle', 'draw.point', 'select', 'pan'].includes(id)) {
+        const command = commands.find(c => c.id === id);
+        if (command) lastCommandRef.current = command.name;
+      }
+    }
+  }
   function invokeTool(next: Tool) {
     const ids: Partial<Record<Tool, string>> = { select: 'select', pan: 'pan', point: 'draw.point',
       line: 'draw.line', polyline: 'draw.polyline', polygon: 'draw.polygon', rect: 'draw.rect', circle: 'draw.circle' };
@@ -618,10 +646,26 @@ export default function App() {
 
   function runCommand(raw: string) {
     const cmd = raw.trim();
-    if (!cmd) return;
+    if (['line', 'polyline', 'polygon', 'rect', 'circle', 'point', 'cutter'].includes(tool)) {
+      const point = parseCoordinate(cmd, activeCmd?.points.at(-1), activeCmd?.cursorWorld);
+      if (point) { addPointAt(point); setCmdText(''); return; }
+    }
+    if (activeCmd) {
+      const keyword = promptKeyword(cmd);
+      if (keyword === 'undo') {
+        setActiveCmd(current => current ? { ...current, points: current.points.slice(0, -1), cursorWorld: undefined } : current);
+      } else if (keyword === 'close') finishCommand(true);
+      else if (!cmd) finishCommand();
+      else log('برای ادامه از Undo یا Close استفاده کنید.', 'err');
+      setCmdText(''); return;
+    }
+    if (!cmd) { if (lastCommandRef.current) runCommand(lastCommandRef.current); return; }
     log(`> ${cmd}`);
     const command = resolveCommand(cmd);
-    if (command) command.run(commandContext());
+    if (command) {
+      if (['draw.line', 'draw.polyline', 'draw.polygon', 'draw.rect', 'draw.circle', 'draw.point', 'select', 'pan'].includes(command.id)) lastCommandRef.current = command.name;
+      command.run(commandContext());
+    }
     else { log(`دستور شناخته نشد: ${cmd}`, 'err'); }
     setCmdText('');
   }
@@ -1034,7 +1078,7 @@ export default function App() {
         <PropertiesPanel project={project} selectedOne={selectedOne} selectedEntities={selectedEntities} layersById={layersById} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} updateEntityProp={updateEntityProp} moveSelectedVertices={moveSelectedVertices} updateProjectName={updateProjectName} updateProjectCrs={updateProjectCrs} saveIndex={saveIndex} />
       </div>
 
-      <CommandPanel cmdTab={cmdTab} setCmdTab={setCmdTab} cmdLog={cmdLog} opLog={opLog} tool={tool} activeCmd={activeCmd} project={project} cmdInputRef={cmdInputRef} cmdText={cmdText} setCmdText={setCmdText} cmdPick={cmdPick} setCmdPick={setCmdPick} cmdSuggestions={cmdSuggestions} cmdFocus={cmdFocus} setCmdFocus={setCmdFocus} runCommand={runCommand} />
+      <CommandPanel cmdTab={cmdTab} setCmdTab={setCmdTab} cmdLog={cmdLog} opLog={opLog} tool={tool} activeCmd={activeCmd} project={project} cmdInputRef={cmdInputRef} cmdText={cmdText} setCmdText={setCmdText} cmdPick={cmdPick} setCmdPick={setCmdPick} cmdSuggestions={cmdSuggestions} cmdFocus={cmdFocus} setCmdFocus={setCmdFocus} runCommand={runCommand} cancel={cancelCommand} expanded={commandHistoryExpanded} />
       <div className="statusBar" dir="ltr">
         <span ref={coordinatesRef} title="Cursor coordinates">X,Y: -</span>
         <div className="statusAids">
