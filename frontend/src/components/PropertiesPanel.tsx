@@ -5,8 +5,9 @@ interface Props {
  layersById: Map<string, Layer>; getSelectedId: () => string | null;
  updateEntityProp: (id: string, key: string, value: unknown) => void; moveSelectedVertices: () => void;
  updateProjectName: (name: string) => void; updateProjectCrs: (crs: string) => void; saveIndex: () => void;
+ addProperty: (id: string) => void;
 }
-export function PropertiesPanel({ project, selectedOne, selectedEntities, layersById, getSelectedId, updateEntityProp, moveSelectedVertices, updateProjectName, updateProjectCrs, saveIndex }: Props) { return (
+export function PropertiesPanel({ project, selectedOne, selectedEntities, layersById, getSelectedId, updateEntityProp, moveSelectedVertices, updateProjectName, updateProjectCrs, saveIndex, addProperty }: Props) { return (
         <aside className="rightPanel">
           <div className="panelHeader"><div className="panelTitle">Properties</div></div>
           <div className="propsBody">
@@ -34,7 +35,7 @@ export function PropertiesPanel({ project, selectedOne, selectedEntities, layers
                   ))}
                   {Object.keys(selectedOne.properties || {}).length === 0 && <div className="muted small">ویژگی‌ای ندارد.</div>}
                 </div>
-                <button className="btn smallBtn" onClick={() => { const key = prompt('نام ویژگی جدید:'); if (!key) return; updateEntityProp(selectedOne.id, key, ''); }}>+ افزودن ویژگی</button>
+                <button className="btn smallBtn" onClick={() => addProperty(selectedOne.id)}>+ افزودن ویژگی</button>
                 <div className="divider" />
                 <div className="sectionTitle">ویرایش هندسه</div>
                 <button className="btn smallBtn" onClick={moveSelectedVertices}>ویرایش عددی راس...</button>

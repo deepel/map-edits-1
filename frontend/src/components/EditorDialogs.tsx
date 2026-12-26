@@ -11,9 +11,10 @@ interface Props {
  setIsolation: (v: null) => void; scheduleSave: (immediate?: boolean) => void;
  log: (s: string, kind?: 'err'|'ok'|'info') => void; fitAll: () => void;
  nowIso: () => string; upsertProjectIndex: (v: {id:string;name:string;updatedAt:string}) => unknown;
+ confirmAction: (title: string, message: string) => Promise<Record<string, string> | null>;
 }
 export function EditorDialogs({modal,setModal,project,importProgress,cancelImport,versions,loadProjectById,
- projectRef,setProject,setSelectedIds,resetHistoryState,setIsolation,scheduleSave,log,fitAll,nowIso,upsertProjectIndex}: Props) {
+ projectRef,setProject,setSelectedIds,resetHistoryState,setIsolation,scheduleSave,log,fitAll,nowIso,upsertProjectIndex,confirmAction}: Props) {
  return (<>
       {importProgress && (
         <div className="modalOverlay" role="dialog" aria-modal="true" aria-label="در حال واردسازی فایل">
@@ -65,7 +66,7 @@ export function EditorDialogs({modal,setModal,project,importProgress,cancelImpor
                   <div className="muted small">{new Date(v.savedAt).toLocaleString('fa-IR')} {v.description ? `— ${v.description}` : ''}</div>
                 </div>
                 <div className="rowActions">
-                  <button className="btn smallBtn" onClick={() => { if (!confirm('این نسخه بازیابی شود؟ وضعیت فعلی جایگزین می‌شود.')) return; const restored = { ...v.project, meta: { ...v.project.meta, updatedAt: nowIso() } }; projectRef.current = restored; setProject(restored); setSelectedIds([]); resetHistoryState(); setIsolation(null); scheduleSave(true); setModal(null); log(`نسخه «${v.name}» بازیابی شد.`, 'ok'); setTimeout(() => fitAll(), 50); }}>بازیابی</button>
+                  <button className="btn smallBtn" onClick={async () => { if (!await confirmAction('بازیابی نسخه', 'این نسخه بازیابی شود؟ وضعیت فعلی جایگزین می‌شود.')) return; const restored = { ...v.project, meta: { ...v.project.meta, updatedAt: nowIso() } }; projectRef.current = restored; setProject(restored); setSelectedIds([]); resetHistoryState(); setIsolation(null); scheduleSave(true); setModal(null); log(`نسخه «${v.name}» بازیابی شد.`, 'ok'); setTimeout(() => fitAll(), 50); }}>بازیابی</button>
                 </div>
               </div>
             ))}

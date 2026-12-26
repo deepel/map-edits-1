@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './browser-tests',
-  snapshotPathTemplate: '{testDir}/screenshots/phase3b/{projectName}.png',
+  snapshotPathTemplate: '{testDir}/screenshots/phase3c/{projectName}.png',
   fullyParallel: false,
   workers: 1,
   use: { browserName: 'chromium', channel: 'chrome', baseURL: 'http://127.0.0.1:5187', launchOptions: { args: ['--no-proxy-server'] } },

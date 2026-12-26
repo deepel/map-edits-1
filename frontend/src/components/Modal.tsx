@@ -7,8 +7,12 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     const previous = document.activeElement as HTMLElement | null;
     const dialog = dialogRef.current;
     const focusables = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') || []).filter(el => !el.hasAttribute('disabled'));
-    focusables()[0]?.focus();
+    const firstField = dialog?.querySelector<HTMLElement>('input:not([readonly]), textarea, select');
+    (firstField || focusables()[0])?.focus();
+    if (firstField instanceof HTMLInputElement) firstField.select();
     const onKey = (e: KeyboardEvent) => {
+      const overlays = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (overlays[overlays.length - 1] !== dialog?.parentElement) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCloseRef.current(); return; }
       if (e.key !== 'Tab') return;
       const list = focusables();

@@ -42,10 +42,31 @@ test('editor smoke and visual baseline', async ({ page }, info) => {
   await page.getByRole('button', { name: 'View', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Zoom Extents' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Zoom Extents' }).click();
-  page.once('dialog', dialog => dialog.accept('Smoke layer'));
   await page.locator('.leftPanel').getByRole('button', { name: 'افزودن لایه' }).click();
+  await page.getByRole('dialog', { name: 'افزودن لایه' }).getByRole('textbox').fill('Smoke layer');
+  await page.getByRole('dialog', { name: 'افزودن لایه' }).getByRole('button', { name: 'تأیید' }).click();
   await expect(page.getByRole('button', { name: 'Smoke layer' })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('phase 3c palettes and dialogs retain layout and cancel safely', async ({ page }) => {
+  await page.goto('/');
+  const layers = page.getByRole('separator', { name: 'Resize layers' });
+  const box = (await layers.boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 42, box.y + 50);
+  await page.mouse.up();
+  await expect(page.locator('.workspace')).toHaveCSS('grid-template-columns', new RegExp('^275px'));
+  await page.getByRole('button', { name: 'Collapse properties' }).click();
+  await expect(page.getByRole('button', { name: 'Expand properties' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Expand properties' })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand properties' }).click();
+  await page.locator('.leftPanel').getByRole('button', { name: 'افزودن لایه' }).click();
+  await expect(page.getByRole('dialog', { name: 'افزودن لایه' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'افزودن لایه' })).toHaveCount(0);
 });
 
 test('phase 3b command grammar and physical shortcuts', async ({ page }) => {

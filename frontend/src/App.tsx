@@ -10,6 +10,8 @@ import { moveVertex, flatVertexAddress } from './lib/vertexEdit';
 
 import { TopBar } from './components/TopBar';
 import { Ribbon } from './components/Ribbon';
+import { Workspace } from './components/Workspace';
+import { ActionDialog, type DialogRequest, type DialogField } from './components/ActionDialog';
 import { LayersPanel } from './components/LayersPanel';
 import { EditorDialogs } from './components/EditorDialogs';
 import { CommandPanel } from './components/CommandPanel';
@@ -68,6 +70,23 @@ export default function App() {
   const [commandHistoryExpanded, setCommandHistoryExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [modal, setModal] = useState<any>(null);
+  const [dialog, setDialog] = useState<DialogRequest | null>(null);
+  const dialogRef = useRef<DialogRequest | null>(null);
+  function ask(title: string, message?: string, fields?: DialogField[], confirmLabel?: string): Promise<Record<string, string> | null> {
+    if (dialogRef.current) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const request = { title, message, fields, confirmLabel, resolve };
+      dialogRef.current = request; setDialog(request);
+    });
+  }
+  function finishDialog(value: Record<string, string> | null) {
+    const request = dialogRef.current;
+    dialogRef.current = null; setDialog(null); request?.resolve(value);
+  }
+  function notify(message: string) { void ask('پیام ویرایشگر', message, undefined, 'باشه'); }
+  function askText(title: string, label: string, value = '') {
+    return ask(title, undefined, [{ key: 'value', label, value }]);
+  }
   const [history, setHistory] = useState<HistoryState>({past:[],future:[],dropped:0});
   const historyRef = useRef<HistoryState>(history);
   const [versions, setVersions] = useState<SavedVersion[]>([]);
@@ -795,8 +814,8 @@ export default function App() {
   }
 
   function resetHistoryState() { applyHistory({ past: [], future: [], dropped: 0 }); }
-  function newProject() {
-    if (!confirm('پروژه جدید ساخته شود؟ پیش‌نویس فعلی در ذخیره محلی باقی می‌ماند.')) return;
+  async function newProject() {
+    if (!await ask('پروژه جدید', 'پروژه جدید ساخته شود؟ پیش‌نویس فعلی در ذخیره محلی باقی می‌ماند.')) return;
     const p = emptyProject();
     projectRef.current = p; setProject(p); setSelectedIds([]); resetHistoryState(); setOpLog([]); setActiveCmd(null); setIsolation(null);
     scheduleSave(true);
@@ -820,7 +839,9 @@ export default function App() {
     try {
       let result: any = null;
       if (kind === 'dxf') {
-        const sourceCrs = prompt('CRS مبدا DXF را وارد کنید (مثلاً EPSG:32638) یا برای مختصات محلی LOCAL بنویسید:', 'LOCAL') || 'LOCAL';
+        const answer = await askText('مختصات DXF', 'CRS مبدا، مانند EPSG:32638 یا LOCAL', 'LOCAL');
+        if (!answer) { setImportProgress(null); return; }
+        const sourceCrs = answer.value || 'LOCAL';
         const text = await file.text();
         result = importDxfText(text, file.name, crsRef, sourceCrs.trim() || 'LOCAL');
       } else {
@@ -868,13 +889,17 @@ export default function App() {
   }
 
   async function openSaveVersion() {
-    const name = prompt('نام نسخه:', `نسخه ${new Date().toLocaleString('fa-IR')}`);
+    const answer = await ask('ذخیره نسخه', undefined, [
+      { key: 'name', label: 'نام نسخه', value: `نسخه ${new Date().toLocaleString('fa-IR')}` },
+      { key: 'description', label: 'توضیح نسخه (اختیاری)', value: '', multiline: true }
+    ], 'ذخیره');
+    const name = answer?.name.trim();
     if (!name) return;
-    const description = prompt('توضیح نسخه (اختیاری):', '') || '';
+    const description = answer?.description || '';
     const snapshot = { ...projectRef.current, meta: { ...projectRef.current.meta, updatedAt: nowIso() } };
     const v: SavedVersion = { id: uid('ver'), name, description, savedAt: nowIso(), project: snapshot };
     const res = await saveVersionAsync(snapshot.meta.id, v);
-    if (!res.ok) { log(`ذخیره نسخه ناموفق بود: ${res.error}`, 'err'); alert(`ذخیره نسخه ناموفق بود. فضای ذخیره‌سازی محلی ممکن است پر باشد.\n${res.error || ''}`); return; }
+    if (!res.ok) { log(`ذخیره نسخه ناموفق بود: ${res.error}`, 'err'); notify(`ذخیره نسخه ناموفق بود. فضای ذخیره‌سازی محلی ممکن است پر باشد.\n${res.error || ''}`); return; }
     setVersions(await listVersionsAsync(snapshot.meta.id));
     const dres = await saveDraftAsync(snapshot);
     if (!dres.ok) log(`هشدار ذخیره پیش‌نویس: ${dres.error}`, 'err');
@@ -885,7 +910,7 @@ export default function App() {
     const p = { ...projectRef.current, meta: { ...projectRef.current.meta, updatedAt: nowIso() } };
     projectRef.current = p; setProject(p);
     const res = await saveDraftAsync(p);
-    if (!res.ok) { log(`ذخیره پیش‌نویس ناموفق بود: ${res.error}`, 'err'); alert(`ذخیره پیش‌نویس ناموفق بود.\n${res.error || ''}`); return; }
+    if (!res.ok) { log(`ذخیره پیش‌نویس ناموفق بود: ${res.error}`, 'err'); notify(`ذخیره پیش‌نویس ناموفق بود.\n${res.error || ''}`); return; }
     log(`پیش‌نویس ذخیره شد (${res.store}).`, 'ok'); op('ذخیره پیش‌نویس');
   }
   function safeName(s: string) { return (s || 'export').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'export'; }
@@ -909,9 +934,22 @@ export default function App() {
   function doExportSelectedEntities() { if (selectedIds.length === 0) { log('موردی انتخاب نشده.', 'err'); return; } if (!guardExport()) return; const gj = exportProjectAsGeoJson(projectRef.current, null, selectedIds, visibleOnlyExport); downloadBlob(new Blob([gj], { type: 'application/geo+json' }), `${safeName(projectRef.current.meta.name)}-selection.geojson`); log('خروجی موارد انتخاب‌شده دانلود شد.', 'ok'); }
   async function doExportZip() { if (!guardExport()) return; const blob = await exportProjectAsZip(projectRef.current, null, visibleOnlyExport); downloadBlob(blob, `${safeName(projectRef.current.meta.name)}.zip`); log('خروجی ZIP دانلود شد.', 'ok'); }
 
-  function addLayer() { const name = prompt('نام لایه جدید:', `Layer ${project.layers.length + 1}`); if (!name) return; commit(d => editLayers(d, arr => { arr.push({ id: uid('lyr'), name, color: pickColor(arr.length), visible: true, frozen: false, selectable: true, locked: false, kind: 'Mixed', parentId: null }); }), `ایجاد لایه ${name}`); }
-  function renameLayer(id: string) { const l = layersById.get(id); if (!l) return; const name = prompt('نام جدید لایه:', l.name); if (!name) return; commit(d => patchLayer(d, id, { name }), `تغییر نام لایه به ${name}`); }
-  function deleteLayer(id: string) { const l = layersById.get(id); if (!l) return; if (!confirm(`لایه «${l.name}» و موجودیت‌های آن از پروژه ویرایشگر حذف شود؟ (داده مبدا تغییر نمی‌کند)`)) return; commit(d => { const ids = new Set<string>(); const collect = (lid: string) => { ids.add(lid); d.layers.filter(x => x.parentId === lid).forEach(c => collect(c.id)); }; collect(id); editLayers(d, arr => { for (let i = arr.length - 1; i >= 0; i--) if (ids.has(arr[i].id)) arr.splice(i, 1); }); editEntities(d, arr => { for (let i = arr.length - 1; i >= 0; i--) if (ids.has(arr[i].layerId)) arr.splice(i, 1); }); if (d.activeLayerId && ids.has(d.activeLayerId)) d.activeLayerId = d.layers[0]?.id || null; }, `حذف لایه ${l.name}`); setSelectedIds([]); }
+  async function addLayer() {
+    const answer = await askText('افزودن لایه', 'نام لایه جدید', `Layer ${project.layers.length + 1}`);
+    const name = answer?.value.trim(); if (!name) return;
+    commit(d => editLayers(d, arr => { arr.push({ id: uid('lyr'), name, color: pickColor(arr.length), visible: true, frozen: false, selectable: true, locked: false, kind: 'Mixed', parentId: null }); }), `ایجاد لایه ${name}`);
+  }
+  async function renameLayer(id: string) {
+    const l = layersById.get(id); if (!l) return;
+    const answer = await askText('تغییر نام لایه', 'نام جدید لایه', l.name);
+    const name = answer?.value.trim(); if (!name || name === l.name) return;
+    commit(d => patchLayer(d, id, { name }), `تغییر نام لایه به ${name}`);
+  }
+  async function deleteLayer(id: string) {
+    const l = layersById.get(id); if (!l) return;
+    if (!await ask('حذف لایه', `لایه «${l.name}» و موجودیت‌های آن از پروژه ویرایشگر حذف شود؟ داده مبدا تغییر نمی‌کند.`, undefined, 'حذف')) return;
+    commit(d => { const ids = new Set<string>(); const collect = (lid: string) => { if (ids.has(lid)) return; ids.add(lid); d.layers.filter(x => x.parentId === lid).forEach(c => collect(c.id)); }; collect(id); editLayers(d, arr => { for (let i = arr.length - 1; i >= 0; i--) if (ids.has(arr[i].id)) arr.splice(i, 1); }); editEntities(d, arr => { for (let i = arr.length - 1; i >= 0; i--) if (ids.has(arr[i].layerId)) arr.splice(i, 1); }); if (d.activeLayerId && ids.has(d.activeLayerId)) d.activeLayerId = d.layers[0]?.id || null; }, `حذف لایه ${l.name}`); setSelectedIds([]);
+  }
   function setLayerProp(id: string, patch: Partial<Layer>) { commit(d => patchLayer(d, id, patch), 'تغییر تنظیم لایه'); }
 
   function quickSelect() { setQsCriteria(defaultQuickSelectCriteria()); setModal({ type: 'quickSelect' }); }
@@ -949,16 +987,31 @@ export default function App() {
   }
   function updateEntityProp(entityId: string, key: string, value: any) { commit(d => patchEntity(d, entityId, { properties: { ...(d.entities.find(x => x.id === entityId)?.properties || {}), [key]: value } }), `ویرایش ویژگی ${key}`); }
   function updateEntityName(entityId: string, name: string) { updateEntityProp(entityId, 'name', name); }
+  async function addProperty(id: string) {
+    const answer = await askText('افزودن ویژگی', 'نام ویژگی جدید');
+    const key = answer?.value.trim();
+    if (!key || selectedIdsRef.current.length !== 1 || selectedIdsRef.current[0] !== id) return;
+    const entity = projectRef.current.entities.find(e => e.id === id);
+    if (!entity || Object.prototype.hasOwnProperty.call(entity.properties, key)) {
+      notify('این ویژگی از قبل وجود دارد.'); return;
+    }
+    updateEntityProp(id, key, '');
+  }
 
-  function moveSelectedVertices() {
+  async function moveSelectedVertices() {
     if (selectedEntities.length !== 1) { log('برای ویرایش راس، دقیقاً یک مورد انتخاب کنید.', 'err'); return; }
     const e = selectedEntities[0]; const pts = entityWorldPoints(e, project.meta.projectCrs); const flat = pts.flat();
     const list = flat.map((p, i) => `${i}: ${formatCoord(p[0])}, ${formatCoord(p[1])}`).join('\n');
-    const idxStr = prompt(`شماره راس را انتخاب کنید:\n${list}\n\nشماره:`, '0'); if (idxStr == null) return;
-    const idx = Number(idxStr); if (!Number.isFinite(idx) || idx < 0 || idx >= flat.length) { log('شماره راس نامعتبر.', 'err'); return; }
-    const xStr = prompt('X جدید (world):', String(flat[idx][0])); if (xStr == null) return;
-    const yStr = prompt('Y جدید (world):', String(flat[idx][1])); if (yStr == null) return;
-    const nx = Number(xStr), ny = Number(yStr); if (!Number.isFinite(nx) || !Number.isFinite(ny)) { log('مختصات نامعتبر.', 'err'); return; }
+    const index = await ask('انتخاب رأس', list, [{ key: 'index', label: 'شماره رأس', value: '0' }]); if (!index) return;
+    const idx = Number(index.index); if (!Number.isInteger(idx) || idx < 0 || idx >= flat.length) { notify('شماره رأس نامعتبر است.'); return; }
+    const coords = await ask('ویرایش مختصات رأس', undefined, [
+      { key: 'x', label: 'X', value: String(flat[idx][0]) }, { key: 'y', label: 'Y', value: String(flat[idx][1]) }
+    ]); if (!coords) return;
+    const nx = Number(coords.x), ny = Number(coords.y); if (!coords.x.trim() || !coords.y.trim() || !Number.isFinite(nx) || !Number.isFinite(ny)) { notify('مختصات نامعتبر است.'); return; }
+    if (selectedIdsRef.current.length !== 1 || selectedIdsRef.current[0] !== e.id ||
+      projectRef.current.entities.find(item => item.id === e.id) !== e) {
+      notify('انتخاب یا هندسه تغییر کرده است. دوباره تلاش کنید.'); return;
+    }
     const ll = worldToLonLat(nx, ny, project.meta.projectCrs);
     const address = flatVertexAddress(e, idx);
     if (!address) { log('شماره رأس نامعتبر است.', 'err'); return; }
@@ -1039,9 +1092,8 @@ export default function App() {
       <TopBar saveState={saveState} invoke={invoke} menuOpen={menuOpen} setMenuOpen={setMenuOpen} newProject={newProject} openProjectFromDraft={openProjectFromDraft} triggerImportGeoJson={triggerImportGeoJson} triggerImportDxf={triggerImportDxf} saveDraftNow={saveDraftNow} openSaveVersion={() => invoke('file.version')} setModal={setModal} doExportAll={() => invoke('output.geojson')} doExportSelectedLayer={doExportSelectedLayer} doExportSelectedEntities={doExportSelectedEntities} doExportZip={doExportZip} visibleOnlyExport={visibleOnlyExport} setVisibleOnlyExport={setVisibleOnlyExport} undo={() => invoke('history.undo')} redo={() => invoke('history.redo')} deleteSelected={() => invoke('modify.delete')} duplicateSelected={() => invoke('modify.copy')} copyPropsFromFirst={() => invoke('properties.copy')} fitAll={() => invoke('zoom.extents')} zoomToSelection={() => invoke('zoom.selection')} project={project} toggleSetting={toggleSetting} beginTool={invokeTool} moveSelectedVertices={() => invoke('modify.vertex')} splitSelectedPolygons={() => invoke('modify.split')} mergeSelectedPolygons={() => invoke('modify.merge')} quickSelect={() => invoke('select.quick')} hideSelectedEntities={(isolate) => invoke(isolate ? 'select.isolate' : 'select.hide')} showHiddenEntities={() => invoke('select.unhide')} endIsolation={() => invoke('select.endIsolation')} showValidation={showValidation} startShopFromPoint={() => invoke('bazaar.shopFromPoint')} />
       <Ribbon invoke={invoke} tool={tool} />
       <div className="documentTabs" dir="ltr"><span className="documentTab" dir="auto">{project.meta.name}</span><button onClick={() => invoke('file.new')} aria-label="پروژه جدید" title="پروژه جدید">+</button></div>
-      <div className="main" dir="ltr">
-        <LayersPanel project={project} activeLayerName={activeLayerName} addLayer={addLayer} commit={commit} renameLayer={renameLayer} deleteLayer={deleteLayer} setLayerProp={setLayerProp} />
-        <Viewport viewportRef={viewportRef} canvasRef={canvasRef} panning={!!panning} panTool={tool === 'pan'}
+      <Workspace layers={
+        <LayersPanel project={project} activeLayerName={activeLayerName} addLayer={addLayer} commit={commit} renameLayer={renameLayer} deleteLayer={deleteLayer} setLayerProp={setLayerProp} />} viewport={<Viewport viewportRef={viewportRef} canvasRef={canvasRef} panning={!!panning} panTool={tool === 'pan'}
           width={vpW} height={vpH} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
           onPointerLeave={() => { if (panning) setPanning(null); }} onDoubleClick={onDoubleClick} onWheel={handleWheel}
           header={<>          <div className="viewportTop">
@@ -1074,9 +1126,7 @@ export default function App() {
               {tool === 'circle' && 'دایره: مرکز سپس شعاع.'}
               {tool === 'cutter' && 'برش پلیگون: حداقل ۳ نقطه ترسیم کنید، Enter/Space یا دوبار کلیک برای اجرا، Esc لغو.'}
               {activeCmd?.name === 'cutter' && <span className="badge">CUTTER: {activeCmd.points.length} نقطه</span>}
-</>} />
-        <PropertiesPanel project={project} selectedOne={selectedOne} selectedEntities={selectedEntities} layersById={layersById} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} updateEntityProp={updateEntityProp} moveSelectedVertices={moveSelectedVertices} updateProjectName={updateProjectName} updateProjectCrs={updateProjectCrs} saveIndex={saveIndex} />
-      </div>
+</>} />} properties={<PropertiesPanel project={project} selectedOne={selectedOne} selectedEntities={selectedEntities} layersById={layersById} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} updateEntityProp={updateEntityProp} moveSelectedVertices={moveSelectedVertices} updateProjectName={updateProjectName} updateProjectCrs={updateProjectCrs} saveIndex={saveIndex} addProperty={addProperty} />} />
 
       <CommandPanel cmdTab={cmdTab} setCmdTab={setCmdTab} cmdLog={cmdLog} opLog={opLog} tool={tool} activeCmd={activeCmd} project={project} cmdInputRef={cmdInputRef} cmdText={cmdText} setCmdText={setCmdText} cmdPick={cmdPick} setCmdPick={setCmdPick} cmdSuggestions={cmdSuggestions} cmdFocus={cmdFocus} setCmdFocus={setCmdFocus} runCommand={runCommand} cancel={cancelCommand} expanded={commandHistoryExpanded} />
       <div className="statusBar" dir="ltr">
@@ -1097,7 +1147,8 @@ export default function App() {
       <input ref={dxfInputRef} type="file" accept=".dxf" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) void handleImportFile(f, 'dxf'); }} />
 
       {modal?.type === 'quickSelect' && <QuickSelectDialog project={project} qsCriteria={qsCriteria} qsSet={qsSet} qsLayerColors={qsLayerColors} qsEntityColors={qsEntityColors} qsKeys={qsKeys} qsMatches={qsMatches} selectedIds={selectedIds} applyQuick={applyQuick} close={() => setModal(null)} />}
-      <EditorDialogs modal={modal} setModal={setModal} project={project} importProgress={importProgress} cancelImport={cancelImport} versions={versions} loadProjectById={loadProjectById} projectRef={projectRef} setProject={setProject} setSelectedIds={setSelectedIds} resetHistoryState={resetHistoryState} setIsolation={setIsolation} scheduleSave={scheduleSave} log={log} fitAll={fitAll} nowIso={nowIso} upsertProjectIndex={upsertProjectIndex} />
+      <EditorDialogs confirmAction={ask} modal={modal} setModal={setModal} project={project} importProgress={importProgress} cancelImport={cancelImport} versions={versions} loadProjectById={loadProjectById} projectRef={projectRef} setProject={setProject} setSelectedIds={setSelectedIds} resetHistoryState={resetHistoryState} setIsolation={setIsolation} scheduleSave={scheduleSave} log={log} fitAll={fitAll} nowIso={nowIso} upsertProjectIndex={upsertProjectIndex} />
+      {dialog && <ActionDialog request={dialog} finish={finishDialog} />}
     </div>
   );
 }

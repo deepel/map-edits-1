@@ -202,3 +202,17 @@ input, select, textarea { background: #1c2025; border: 1px solid var(--line2); p
 .cmdKeyword { padding:2px 6px; color:#bce9ff; background:transparent; border:1px solid var(--line); font-size:11px; }
 .cmdPrompt { font-family:Consolas, monospace; color:var(--text); }
 .bottomPanel.commandExpanded { flex-basis:300px; min-height:200px; max-height:45vh; }
+
+.workspace .paletteSlot { position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--panel); overflow:hidden; }
+.paletteSlot > .leftPanel, .paletteSlot > .rightPanel { flex:1; border:0; }
+.paletteToggle { position:absolute; top:4px; z-index:2; width:20px; height:23px; padding:0; background:var(--bg3); border:1px solid var(--line); }
+.paletteSlot.layers .paletteToggle { right:4px; }
+.paletteSlot.properties .paletteToggle { left:4px; }
+.paletteSlot:not(.collapsed) .panelHeader { padding-inline:26px; }
+.paletteSlot.collapsed .paletteToggle { position:static; margin:4px; }
+.paletteResize { cursor:col-resize; background:var(--bg); touch-action:none; }
+.paletteResize:hover, .paletteResize:focus-visible { background:var(--accent); }
+.dialogField { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
+.dialogMessage { white-space:pre-wrap; max-height:35vh; overflow:auto; line-height:1.6; }
+.dialogActions { display:flex; justify-content:flex-start; gap:6px; margin-top:12px; }
+.dialogActions button:first-child { border-color:var(--accent); }
