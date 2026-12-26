@@ -126,10 +126,14 @@ export class SpatialIndex {
   }
 
   query(b: BBox): number[] {
+    if (this.bboxes.length === 0) return [];
     const out = new Set<number>(this.large);
     const inv = 1 / this.cellSize;
     const c0 = Math.floor(b.minX * inv), c1 = Math.floor(b.maxX * inv);
     const r0 = Math.floor(b.minY * inv), r1 = Math.floor(b.maxY * inv);
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > 16384) {
+      return this.bboxes.flatMap((box, i) => bboxIntersects(box, b) ? [i] : []);
+    }
     for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) {
       const arr = this.cells.get(c + ',' + r);
       if (arr) for (let i = 0; i < arr.length; i++) out.add(arr[i]);
