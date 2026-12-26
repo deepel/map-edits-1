@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { tessellatePolyline } from './dxfPolyline';
 import type { EditorEntity, EditorProject, GeometryKind, Layer } from '../types';
 import { closeRing, detectCrsFromGeoJson, ensureDef, looksLikeLonLat, looksLikeMetric, makeCoordinateTransform, normalizeImportedGeometry, nowIso, projectToWorld, toGeoJsonGeometry, uid, utmZoneForLonLat, WGS84, worldToLonLat } from './geo';
 
@@ -374,7 +375,7 @@ export function importDxfText(text: string, filename: string, projectCrsRef: { v
           errors.push(mesh ? 'POLYLINE 3D/mesh/polyface پشتیبانی نمی‌شود.' : 'POLYLINE ناقص یا بدون VERTEX/SEQEND است.');
         } else {
           try {
-            const out = dxfEntityToEditor('POLYLINE', [...ep, ...vertices.flat()], filename, normalizedSourceCrs, layerNames, projectCrsRef);
+            const out = dxfEntityToEditor('POLYLINE', [...ep.filter(p => p.code !== 10 && p.code !== 20 && p.code !== 42), ...vertices.flat()], filename, normalizedSourceCrs, layerNames, projectCrsRef);
             if (out && out !== 'unsupported') { entities.push(out); byType[out.kind] = (byType[out.kind] || 0) + 1; }
             else { skipped++; errors.push('POLYLINE نامعتبر است.'); }
           } catch (e: any) { skipped++; errors.push('POLYLINE: ' + (e?.message || 'خطا')); }
@@ -452,22 +453,30 @@ function dxfEntityToEditor(etype: string, ep: Array<{ code: number; value: strin
     return { id: uid('ent'), layerId: layer.id, kind: 'LineString', coordinates: [coordToWgs84(x1!, y1!, sourceCrs, projectCrsRef), coordToWgs84(x2!, y2!, sourceCrs, projectCrsRef)], properties: { layer: ln }, sourceFile: filename, sourceCrs, createdAt: nowIso(), updatedAt: nowIso() };
   }
   if (etype === 'LWPOLYLINE' || etype === 'POLYLINE') {
-    const xs = ep.filter(p => p.code === 10).map(p => asNumber(p.value));
-    const ys = ep.filter(p => p.code === 20).map(p => asNumber(p.value));
-    const pts: number[][] = [];
-    for (let k = 0; k < Math.min(xs.length, ys.length); k++) {
-      if (xs[k] == null || ys[k] == null) continue;
-      pts.push(coordToWgs84(xs[k]!, ys[k]!, sourceCrs, projectCrsRef));
+    const vertices: Array<{ x: number; y: number; bulge: number }> = [];
+    let vertex: { x: number; y: number; bulge: number } | null = null;
+    for (const pair of ep) {
+      if (pair.code === 10) {
+        const x = asNumber(pair.value);
+        if (x == null) return null;
+        vertex = { x, y: NaN, bulge: 0 }; vertices.push(vertex);
+      } else if (pair.code === 20 && vertex) {
+        vertex.y = asNumber(pair.value) ?? NaN;
+      } else if (pair.code === 42 && vertex) {
+        vertex.bulge = asNumber(pair.value) ?? NaN;
+      }
     }
-    if (pts.length < 2) return null;
+    if (vertices.length < 2 || vertices.some(v => ![v.x, v.y, v.bulge].every(Number.isFinite))) return null;
     const closedFlag = ep.find(p => p.code === 70);
-    const isClosed = closedFlag ? (parseInt(closedFlag.value, 10) & 1) === 1 : (pts.length > 2 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-9 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-9);
+    const isClosed = closedFlag ? (parseInt(closedFlag.value, 10) & 1) === 1 : (vertices.length > 2 && vertices[0].x === vertices.at(-1)!.x && vertices[0].y === vertices.at(-1)!.y);
+    const pts = tessellatePolyline(vertices, isClosed).map(([x,y]) => coordToWgs84(x, y, sourceCrs, projectCrsRef));
+    const dxfPolyline = { type: etype as 'POLYLINE' | 'LWPOLYLINE', vertices, closed: isClosed, sourceCrs, valid: true };
     if (isClosed) {
       const layer = ensureLayer(layerNames, ln, filename, 'Polygon');
-      return { id: uid('ent'), layerId: layer.id, kind: 'Polygon', coordinates: [closeRing(pts)], properties: { layer: ln }, sourceFile: filename, sourceCrs, createdAt: nowIso(), updatedAt: nowIso() };
+      return { id: uid('ent'), layerId: layer.id, kind: 'Polygon', coordinates: [closeRing(pts)], dxfPolyline, properties: { layer: ln }, sourceFile: filename, sourceCrs, createdAt: nowIso(), updatedAt: nowIso() };
     }
     const layer = ensureLayer(layerNames, ln, filename, 'LineString');
-    return { id: uid('ent'), layerId: layer.id, kind: 'LineString', coordinates: pts, properties: { layer: ln }, sourceFile: filename, sourceCrs, createdAt: nowIso(), updatedAt: nowIso() };
+    return { id: uid('ent'), layerId: layer.id, kind: 'LineString', coordinates: pts, dxfPolyline, properties: { layer: ln }, sourceFile: filename, sourceCrs, createdAt: nowIso(), updatedAt: nowIso() };
   }
   if (etype === 'CIRCLE') {
     const cx = asNumber(ep.find(p => p.code === 10)?.value);

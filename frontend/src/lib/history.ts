@@ -28,7 +28,10 @@ export function editLayers(d: EditorProject, fn: (arr: Layer[]) => void): void {
 export function patchEntity(d: EditorProject, id: string, patch: Partial<EditorEntity>): void {
   editEntities(d, arr => {
     const i = arr.findIndex(e => e.id === id);
-    if (i >= 0) arr[i] = { ...arr[i], ...patch, updatedAt: nowIso() };
+    if (i >= 0) {
+      const old = arr[i];
+      arr[i] = { ...old, ...patch, ...(patch.coordinates && patch.coordinates !== old.coordinates && old.dxfPolyline ? { dxfPolyline: { ...old.dxfPolyline, valid: false } } : {}), updatedAt: nowIso() };
+    }
   });
 }
 

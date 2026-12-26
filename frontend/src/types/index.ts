@@ -13,6 +13,7 @@ export interface EditorEntity {
   sourceId?: string;
   sourceFile?: string;
   sourceCrs?: string;
+  dxfPolyline?: { type: 'POLYLINE' | 'LWPOLYLINE'; vertices: Array<{ x: number; y: number; bulge: number }>; closed: boolean; sourceCrs: string; valid: boolean };
   hidden?: boolean;
   createdAt: string;
   updatedAt: string;
