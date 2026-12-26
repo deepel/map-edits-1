@@ -7,12 +7,23 @@ import { downloadBlob, exportProjectAsGeoJson, exportProjectAsZip, importDxfText
 import { hasCorruptDraft, listVersionsAsync, loadDraft, loadDraftAsync, loadProjectsIndex, saveDraftAsync, saveVersionAsync, upsertProjectIndex, type SavedVersion } from './lib/storage';
 import { draftProject, editEntities, editLayers, patchEntity, patchLayer, pushHistory, type HistoryState } from './lib/history';
 import { moveVertex, flatVertexAddress } from './lib/vertexEdit';
-import { PropertyInput } from './PropertyInput';
+
+import { TopBar } from './components/TopBar';
+import { Toolbar } from './components/Toolbar';
+import { LayersPanel } from './components/LayersPanel';
+import { Modal } from './components/Modal';
+import { CommandPanel } from './components/CommandPanel';
+import { Viewport } from './components/Viewport';
+import { QuickSelectDialog } from './components/QuickSelectDialog';
+import { PropertiesPanel } from './components/PropertiesPanel';
+import type { Tool } from './editorTypes';
+import { commandSuggestions, executeCommand, resolveCommand, type CommandContext } from './commands/registry';
+import { applyOrtho } from './lib/ortho';
+import { useEditorKeyboard } from './hooks/useEditorKeyboard';
 import { entityHitFast, layerFlags, selectedBoxIds, snapPointFast, worldBBoxOfIds } from './lib/spatial';
 import { applyQuickSelection, defaultQuickSelectCriteria, distinctPropertyKeys, quickSelectMatches, type QsAction, type QuickSelectCriteria } from './lib/quickSelect';
 import { ViewportRenderer, type ViewState } from './lib/viewportRenderer';
 
-type Tool = 'select' | 'pan' | 'point' | 'line' | 'polyline' | 'polygon' | 'rect' | 'circle' | 'cutter';
 
 function emptyProject(): EditorProject {
   const layerId = uid('lyr');
@@ -25,18 +36,10 @@ function emptyProject(): EditorProject {
   };
 }
 
-const CMD_ALIASES: Record<string,string> = { v:'select', select:'select', p:'polyline', pline:'polyline', polyline:'polyline', l:'line', line:'line', point:'point', rect:'rect', rectangle:'rect', circle:'circle', m:'pan', pan:'pan', zoom:'zoom', z:'zoom', 'zoom extents':'zoomextents', ze:'zoomextents', undo:'undo', redo:'redo', delete:'delete', export:'export', save:'save', qs:'qselect', qselect:'qselect', hide:'hide', isolate:'isolate', unhide:'unhide', 'end isolation':'endisolation', endisolate:'endisolation', endiso:'endisolation' };
-const CMD_SUGGESTIONS = ['LINE', 'POLYLINE', 'POLYGON', 'POINT', 'RECT', 'CIRCLE', 'SELECT', 'QSELECT', 'HIDE', 'ISOLATE', 'UNHIDE', 'END ISOLATION', 'PAN', 'ZOOM EXTENTS', 'UNDO', 'REDO', 'DELETE', 'EXPORT', 'SAVE'];
 
 function dist(a: WorldPt, b: WorldPt) { const dx=a[0]-b[0], dy=a[1]-b[1]; return Math.hypot(dx,dy); }
 function formatCoord(n:number){ return Math.abs(n)>=1000 ? n.toFixed(2) : n.toFixed(5); }
-function applyOrtho(prev: WorldPt | undefined, next: WorldPt, enabled: boolean): WorldPt {
-  if (!enabled || !prev) return next;
-  const dx = Math.abs(next[0]-prev[0]);
-  const dy = Math.abs(next[1]-prev[1]);
-  if (dx === 0 && dy === 0) return next;
-  return dx >= dy ? [next[0], prev[1]] : [prev[0], next[1]];
-}
+
 
 export default function App() {
   const [project, setProject] = useState<EditorProject>(() => {
@@ -90,11 +93,7 @@ export default function App() {
   const activeLayer = project.activeLayerId ? layersById.get(project.activeLayerId) : null;
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedEntities = useMemo(() => project.entities.filter(e => selectedSet.has(e.id)), [project.entities, selectedSet]);
-  const cmdSuggestions = useMemo(() => {
-    const q = cmdText.trim().toLowerCase();
-    if (!q) return CMD_SUGGESTIONS;
-    return CMD_SUGGESTIONS.filter(c => c.toLowerCase().startsWith(q) || c.toLowerCase().includes(q));
-  }, [cmdText]);
+  const cmdSuggestions = useMemo(() => commandSuggestions(cmdText), [cmdText]);
 
   function log(text:string, kind?:'err'|'ok'|'info') { setCmdLog(l => [...l.slice(-300), {text, kind}]); }
   function op(label:string) { setOpLog(l => [{at:new Date().toLocaleTimeString('fa-IR'), label}, ...l].slice(0,200)); }
@@ -516,8 +515,7 @@ export default function App() {
     if (tool === 'polyline' || tool === 'polygon' || tool === 'line' || tool === 'cutter') finishCommand();
   }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  useEditorKeyboard((e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = (target?.tagName || '').toLowerCase();
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (target as any)?.isContentEditable;
@@ -525,21 +523,18 @@ export default function App() {
       if (modal) return;
       if (e.key === 'Escape') { e.preventDefault(); cancelCommand(); return; }
       if (e.key === 'Enter' || (e.key === ' ' && activeCmd)) { e.preventDefault(); finishCommand(); return; }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); undo(); return; }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); redo(); return; }
-      if (e.key === 'Delete') { e.preventDefault(); deleteSelected(); return; }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); invoke('history.undo'); return; }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); invoke('history.redo'); return; }
+      if (e.key === 'Delete') { e.preventDefault(); invoke('modify.delete'); return; }
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (k === 'v') beginTool('select');
-        else if (k === 'p') beginTool('polyline');
-        else if (k === 'l') beginTool('line');
-        else if (k === 'm') beginTool('pan');
-        else if (k === 'g') { const p = projectRef.current; const n = { ...p, settings: { ...p.settings, gridVisible: !p.settings.gridVisible } }; projectRef.current = n; setProject(n); scheduleSave(); }
+        if (k === 'v') invoke('select');
+        else if (k === 'p') invoke('draw.polyline');
+        else if (k === 'l') invoke('draw.line');
+        else if (k === 'm') invoke('pan');
+        else if (k === 'g') invoke('view.grid');
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [activeCmd, selectedIds, vertexDrag, modal]);
+  });
 
   useEffect(() => {
     const el = viewportRef.current; if (!el) return;
@@ -575,36 +570,48 @@ export default function App() {
     if (canvas) rendererRef.current!.render(canvas, project, view, selectedIds);
   }, [project, view, selectedIds]);
 
+  function updateProjectName(name: string) {
+    const n = { ...projectRef.current, meta: { ...projectRef.current.meta, name, updatedAt: nowIso() } };
+    projectRef.current = n; setProject(n); scheduleSave();
+  }
+  function updateProjectCrs(projectCrs: string) {
+    const n = { ...projectRef.current, meta: { ...projectRef.current.meta, projectCrs, updatedAt: nowIso() } };
+    projectRef.current = n; setProject(n); scheduleSave();
+  }
+  function saveIndex() {
+    const { id, name, updatedAt } = projectRef.current.meta;
+    upsertProjectIndex({ id, name, updatedAt });
+  }
+  function commandContext(): CommandContext {
+    return { beginTool, fitAll, zoomToSelection, undo, redo, deleteSelected, quickSelect,
+      startShopFromPoint, hideSelectedEntities, showHiddenEntities, endIsolation,
+      doExportAll, openSaveVersion, log, duplicateSelected, moveSelectedVertices,
+      splitSelectedPolygons, mergeSelectedPolygons, copyPropsFromFirst, newProject, openProjectFromDraft,
+      triggerImportGeoJson, triggerImportDxf, saveDraftNow, doExportSelectedLayer, doExportSelectedEntities,
+      doExportZip, toggleSetting, showValidation, addLayer,
+      showVersions: () => setModal({ type: 'versions' }),
+      showProjectSettings: () => setModal({ type: 'projectSettings' }),
+      showHelp: () => setModal({ type: 'help' }), showAbout: () => setModal({ type: 'about' }),
+      toggleVisibleExport: () => setVisibleOnlyExport(v => !v) };
+  }
+
+  function invoke(id: string) { executeCommand(id, commandContext()); }
+  function invokeTool(next: Tool) {
+    const ids: Partial<Record<Tool, string>> = { select: 'select', pan: 'pan', point: 'draw.point',
+      line: 'draw.line', polyline: 'draw.polyline', polygon: 'draw.polygon', rect: 'draw.rect', circle: 'draw.circle' };
+    const id = ids[next];
+    if (id) invoke(id); else beginTool(next);
+  }
+
   function runCommand(raw: string) {
     const cmd = raw.trim();
     if (!cmd) return;
     log(`> ${cmd}`);
-    const norm = cmd.toLowerCase();
-    const alias = CMD_ALIASES[norm] || CMD_ALIASES[norm.split(/\s+/)[0]];
-    if (alias === 'select') beginTool('select');
-    else if (alias === 'polyline') beginTool('polyline');
-    else if (alias === 'line') beginTool('line');
-    else if (alias === 'point') beginTool('point');
-    else if (alias === 'rect') beginTool('rect');
-    else if (alias === 'circle') beginTool('circle');
-    else if (alias === 'pan') beginTool('pan');
-    else if (alias === 'zoom') { log('از چرخ ماوس برای زوم یا از ZOOM EXTENTS استفاده کنید.'); }
-    else if (alias === 'zoomextents' || norm === 'zoom extents' || norm === 'ze') fitAll();
-    else if (alias === 'undo') undo();
-    else if (alias === 'redo') redo();
-    else if (alias === 'delete') deleteSelected();
-    else if (alias === 'qselect') quickSelect();
-    else if (norm === 'shopfrompoint' || norm === 'shop from point') startShopFromPoint();
-    else if (alias === 'hide') hideSelectedEntities();
-    else if (alias === 'isolate') hideSelectedEntities(true);
-    else if (alias === 'unhide') showHiddenEntities();
-    else if (alias === 'endisolation') endIsolation();
-    else if (alias === 'export') doExportAll();
-    else if (alias === 'save') openSaveVersion();
+    const command = resolveCommand(cmd);
+    if (command) command.run(commandContext());
     else { log(`دستور شناخته نشد: ${cmd}`, 'err'); }
     setCmdText('');
   }
-
   function deleteSelected() {
     if (selectedIds.length === 0) { log('موردی انتخاب نشده است.', 'err'); return; }
     const count = selectedIds.length;
@@ -972,150 +979,14 @@ export default function App() {
 
   return (
     <div className="app">
-      <div className="topbar">
-        <div className="brand">ویرایشگر نقشه بازار تبریز <span className="brandSub">Standalone 2D CAD</span></div>
-        <div className="menus">
-          {[
-            { id: 'file', label: 'File', items: [
-              { label: 'پروژه جدید', onClick: newProject },
-              { label: 'باز کردن پروژه...', onClick: openProjectFromDraft },
-              { label: 'Import GeoJSON...', onClick: triggerImportGeoJson },
-              { label: 'Import DXF...', onClick: triggerImportDxf },
-              { label: 'ذخیره پیش‌نویس', onClick: saveDraftNow },
-              { label: 'ذخیره نسخه...', onClick: openSaveVersion },
-              { label: 'نسخه‌ها...', onClick: () => setModal({ type: 'versions' }) },
-              { label: 'خروجی GeoJSON (کل پروژه)', onClick: doExportAll },
-              { label: 'خروجی GeoJSON (لایه فعال)', onClick: doExportSelectedLayer },
-              { label: 'خروجی GeoJSON (انتخاب)', onClick: doExportSelectedEntities },
-              { label: 'خروجی ZIP', onClick: () => { void doExportZip(); } },
-              { label: `Export Visible Only: ${visibleOnlyExport ? 'روشن' : 'خاموش (پیش‌فرض: شامل پنهان‌شده‌ها)'}`, onClick: () => setVisibleOnlyExport(v => !v) },
-            ] },
-            { id: 'edit', label: 'Edit', items: [
-              { label: 'Undo (Ctrl+Z)', onClick: undo },
-              { label: 'Redo (Ctrl+Y)', onClick: redo },
-              { label: 'Delete', onClick: deleteSelected },
-              { label: 'Duplicate', onClick: duplicateSelected },
-              { label: 'Copy Properties', onClick: copyPropsFromFirst },
-            ] },
-            { id: 'view', label: 'View', items: [
-              { label: 'Zoom Extents', onClick: fitAll },
-              { label: 'Zoom Selection', onClick: zoomToSelection },
-              { label: `Grid: ${project.settings.gridVisible ? 'روشن' : 'خاموش'}`, onClick: () => toggleSetting('gridVisible') },
-            ] },
-            { id: 'draw', label: 'Draw', items: [
-              { label: 'Point', onClick: () => beginTool('point') },
-              { label: 'Line (L)', onClick: () => beginTool('line') },
-              { label: 'Polyline (P)', onClick: () => beginTool('polyline') },
-              { label: 'Polygon', onClick: () => beginTool('polygon') },
-              { label: 'Rectangle', onClick: () => beginTool('rect') },
-              { label: 'Circle', onClick: () => beginTool('circle') },
-            ] },
-            { id: 'modify', label: 'Modify', items: [
-              { label: 'ویرایش راس (عددی)', onClick: moveSelectedVertices },
-              { label: 'Split Polygon (ترسیم برش)', onClick: splitSelectedPolygons },
-              { label: 'Merge Polygons (گروه‌بندی)', onClick: mergeSelectedPolygons },
-            ] },
-            { id: 'tools', label: 'Tools', items: [
-              { label: `Ortho: ${project.settings.ortho ? 'روشن' : 'خاموش'}`, onClick: () => toggleSetting('ortho') },
-              { label: `Snap Vertex: ${project.settings.snapVertex ? 'روشن' : 'خاموش'}`, onClick: () => toggleSetting('snapVertex') },
-              { label: `Snap Endpoint: ${project.settings.snapEndpoint ? 'روشن' : 'خاموش'}`, onClick: () => toggleSetting('snapEndpoint') },
-              { label: `Snap Edge: ${project.settings.snapEdge ? 'روشن' : 'خاموش'}`, onClick: () => toggleSetting('snapEdge') },
-              { label: `Snap Intersection: ${project.settings.snapIntersection ? 'روشن' : 'خاموش'}`, onClick: () => toggleSetting('snapIntersection') },
-              { label: 'Quick Select (QS)...', onClick: quickSelect },
-              { label: 'Hide Selected (HIDE)', onClick: () => hideSelectedEntities() },
-              { label: 'Isolate Selected (ISOLATE)', onClick: () => hideSelectedEntities(true) },
-              { label: 'Unhide All (UNHIDE)', onClick: showHiddenEntities },
-              { label: 'End Isolation (END ISOLATION)', onClick: () => endIsolation() },
-              { label: 'اعتبارسنجی هندسه', onClick: showValidation },
-              { label: 'تنظیمات پروژه...', onClick: () => setModal({ type: 'projectSettings' }) },
-            ] },
-            { id: 'help', label: 'Help', items: [
-              { label: 'راهنما / میانبرها', onClick: () => setModal({ type: 'help' }) },
-              { label: 'درباره', onClick: () => setModal({ type: 'about' }) },
-            ] },
-          ].map(menu => (
-            <div key={menu.id} className={`menu ${menuOpen === menu.id ? 'open' : ''}`}>
-              <button className="menuBtn" aria-haspopup="menu" aria-expanded={menuOpen === menu.id} onClick={() => setMenuOpen(menuOpen === menu.id ? null : menu.id)}>{menu.label}</button>
-              {menuOpen === menu.id && <div className="menuDrop" role="menu">{menu.items.map((it, idx) => <button key={idx} role="menuitem" className="menuItem" onClick={() => { setMenuOpen(null); it.onClick(); }}>{it.label}</button>)}</div>}
-            </div>
-          ))}
-        </div>
-        <div className="topActions">
-          <button className="btn" onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo">Undo</button>
-          <button className="btn" onClick={redo} title="Redo (Ctrl+Y)" aria-label="Redo">Redo</button>
-          <button className="btn" onClick={saveDraftNow} title="ذخیره پیش‌نویس" aria-label="ذخیره پیش‌نویس">ذخیره</button>
-        </div>
-      </div>
-      {menuOpen && <div className="menuBackdrop" onClick={() => setMenuOpen(null)} />}
-
-      <div className="toolbar">
-        <div className="toolGroup">
-          <button className={`toolBtn ${tool === 'select' ? 'active' : ''}`} onClick={() => beginTool('select')} title="انتخاب (V)" aria-label="انتخاب">Select</button>
-          <button className={`toolBtn ${tool === 'pan' ? 'active' : ''}`} onClick={() => beginTool('pan')} title="جابجایی (M / دکمه وسط ماوس)" aria-label="جابجایی">Pan</button>
-          <button className="toolBtn" onClick={fitAll} title="نمایش همه (Zoom Extents)" aria-label="Zoom Extents">Zoom Extents</button>
-          <button className="toolBtn" onClick={zoomToSelection} title="زوم روی انتخاب" aria-label="Zoom Selection">Zoom Sel</button>
-        </div>
-        <div className="toolGroup">
-          <button className={`toolBtn ${tool === 'point' ? 'active' : ''}`} onClick={() => beginTool('point')} title="نقطه" aria-label="نقطه">Point</button>
-          <button className={`toolBtn ${tool === 'line' ? 'active' : ''}`} onClick={() => beginTool('line')} title="خط (L)" aria-label="خط">Line</button>
-          <button className={`toolBtn ${tool === 'polyline' ? 'active' : ''}`} onClick={() => beginTool('polyline')} title="پلی‌لاین (P)" aria-label="پلی‌لاین">Polyline</button>
-          <button className={`toolBtn ${tool === 'polygon' ? 'active' : ''}`} onClick={() => beginTool('polygon')} title="پلیگون" aria-label="پلیگون">Polygon</button>
-          <button className={`toolBtn ${tool === 'rect' ? 'active' : ''}`} onClick={() => beginTool('rect')} title="مستطیل" aria-label="مستطیل">Rect</button>
-          <button className={`toolBtn ${tool === 'circle' ? 'active' : ''}`} onClick={() => beginTool('circle')} title="دایره" aria-label="دایره">Circle</button>
-        </div>
-        <div className="toolGroup">
-          <button className="toolBtn" onClick={duplicateSelected} title="کپی" aria-label="کپی">Copy</button>
-          <button className="toolBtn" onClick={deleteSelected} title="حذف (Delete)" aria-label="حذف">Delete</button>
-          <button className="toolBtn" onClick={moveSelectedVertices} title="ویرایش عددی راس" aria-label="ویرایش عددی راس">Edit Vertex</button>
-          <button className="toolBtn" onClick={splitSelectedPolygons} title="تقسیم پلیگون با برش، بر اساس پلیگون رسم‌شده" aria-label="تقسیم پلیگون">Split</button>
-          <button className="toolBtn" onClick={mergeSelectedPolygons} title="ادغام پلیگون‌ها (گروه‌بندی MultiPolygon)" aria-label="ادغام پلیگون">Merge</button>
-        </div>
-        <div className="toolGroup">
-          <label className="toggle"><input type="checkbox" checked={project.settings.ortho} onChange={() => toggleSetting('ortho')} /> Ortho</label>
-          <label className="toggle"><input type="checkbox" checked={project.settings.snapVertex} onChange={() => toggleSetting('snapVertex')} /> Snap V</label>
-          <label className="toggle"><input type="checkbox" checked={project.settings.snapEndpoint} onChange={() => toggleSetting('snapEndpoint')} /> Snap End</label>
-          <label className="toggle"><input type="checkbox" checked={project.settings.snapEdge} onChange={() => toggleSetting('snapEdge')} /> Snap Edge</label>
-          <label className="toggle"><input type="checkbox" checked={project.settings.snapIntersection} onChange={() => toggleSetting('snapIntersection')} /> Snap Int</label>
-        </div>
-        <div className="toolGroup">
-          <button className="toolBtn" onClick={quickSelect} title="Quick Select (QS)" aria-label="Quick Select">Quick Select</button>
-          <button className="toolBtn" onClick={startShopFromPoint} title="انتخاب نقطه همکف و رسم مرز مغازه">مغازه از نقطه</button>
-          <button className="toolBtn" onClick={() => hideSelectedEntities()} title="مخفی کردن انتخاب (HIDE)" aria-label="Hide Selected">Hide</button>
-          <button className="toolBtn" onClick={() => hideSelectedEntities(true)} title="ایزولیشن انتخاب (ISOLATE)" aria-label="Isolate Selected">Isolate</button>
-          <button className="toolBtn" onClick={showHiddenEntities} title="نمایش همه عارضه‌ها (UNHIDE)" aria-label="Unhide All">Unhide</button>
-          {isolation && <button className="toolBtn accentBtn" onClick={() => endIsolation()} title="پایان ایزولیشن و بازیابی وضعیت قبلی" aria-label="End Isolation">End Isolation</button>}
-        </div>
-      </div>
-
+      <TopBar invoke={invoke} menuOpen={menuOpen} setMenuOpen={setMenuOpen} newProject={newProject} openProjectFromDraft={openProjectFromDraft} triggerImportGeoJson={triggerImportGeoJson} triggerImportDxf={triggerImportDxf} saveDraftNow={saveDraftNow} openSaveVersion={() => invoke('file.version')} setModal={setModal} doExportAll={() => invoke('output.geojson')} doExportSelectedLayer={doExportSelectedLayer} doExportSelectedEntities={doExportSelectedEntities} doExportZip={doExportZip} visibleOnlyExport={visibleOnlyExport} setVisibleOnlyExport={setVisibleOnlyExport} undo={() => invoke('history.undo')} redo={() => invoke('history.redo')} deleteSelected={() => invoke('modify.delete')} duplicateSelected={() => invoke('modify.copy')} copyPropsFromFirst={() => invoke('properties.copy')} fitAll={() => invoke('zoom.extents')} zoomToSelection={() => invoke('zoom.selection')} project={project} toggleSetting={toggleSetting} beginTool={invokeTool} moveSelectedVertices={() => invoke('modify.vertex')} splitSelectedPolygons={() => invoke('modify.split')} mergeSelectedPolygons={() => invoke('modify.merge')} quickSelect={() => invoke('select.quick')} hideSelectedEntities={(isolate) => invoke(isolate ? 'select.isolate' : 'select.hide')} showHiddenEntities={() => invoke('select.unhide')} endIsolation={() => invoke('select.endIsolation')} showValidation={showValidation} startShopFromPoint={() => invoke('bazaar.shopFromPoint')} />
+      <Toolbar tool={tool} beginTool={invokeTool} fitAll={() => invoke('zoom.extents')} zoomToSelection={() => invoke('zoom.selection')} duplicateSelected={() => invoke('modify.copy')} deleteSelected={() => invoke('modify.delete')} moveSelectedVertices={() => invoke('modify.vertex')} splitSelectedPolygons={() => invoke('modify.split')} mergeSelectedPolygons={() => invoke('modify.merge')} project={project} toggleSetting={toggleSetting} quickSelect={() => invoke('select.quick')} startShopFromPoint={() => invoke('bazaar.shopFromPoint')} hideSelectedEntities={(isolate) => invoke(isolate ? 'select.isolate' : 'select.hide')} showHiddenEntities={() => invoke('select.unhide')} isolation={isolation} endIsolation={() => invoke('select.endIsolation')} />
       <div className="main">
-        <aside className="leftPanel">
-          <div className="panelHeader">
-            <div className="panelTitle">لایه‌ها</div>
-            <div className="panelActions">
-              <button className="miniBtn" onClick={addLayer} aria-label="افزودن لایه" title="افزودن لایه">+</button>
-            </div>
-          </div>
-          <div className="layerList">
-            {project.layers.filter(l => !l.parentId).map(layer => (
-              <div key={layer.id} className="layerGroup">
-                <LayerRow layer={layer} active={project.activeLayerId === layer.id} onActivate={() => { commit(d => { d.activeLayerId = layer.id; }, `لایه فعال: ${layer.name}`); }} onRename={() => renameLayer(layer.id)} onDelete={() => deleteLayer(layer.id)} onToggle={(patch) => setLayerProp(layer.id, patch)} />
-                {project.layers.filter(c => c.parentId === layer.id).map(child => (
-                  <div key={child.id} className="layerChild">
-                    <LayerRow layer={child} active={project.activeLayerId === child.id} onActivate={() => { commit(d => { d.activeLayerId = child.id; }, `لایه فعال: ${child.name}`); }} onRename={() => renameLayer(child.id)} onDelete={() => deleteLayer(child.id)} onToggle={(patch) => setLayerProp(child.id, patch)} />
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-          <div className="panelFooter">
-            <div className="muted">لایه فعال: <strong>{activeLayerName}</strong></div>
-            <div className="muted small">نکته: لایه قفل/فریز/غیرفعال برای انتخاب در نظر گرفته نمی‌شود.</div>
-            <div className="muted small">انتخاب: کشیدن از چپ به راست = Window (کاملاً داخل)، از راست به چپ = Crossing (برخورد).</div>
-          </div>
-        </aside>
-
-        <section className="viewportWrap">
-          <div className="viewportTop">
+        <LayersPanel project={project} activeLayerName={activeLayerName} addLayer={addLayer} commit={commit} renameLayer={renameLayer} deleteLayer={deleteLayer} setLayerProp={setLayerProp} />
+        <Viewport viewportRef={viewportRef} canvasRef={canvasRef} panning={!!panning} panTool={tool === 'pan'}
+          width={vpW} height={vpH} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+          onPointerLeave={() => { if (panning) setPanning(null); }} onDoubleClick={onDoubleClick} onWheel={handleWheel}
+          header={<>          <div className="viewportTop">
             <div className="viewportTitle">Viewport</div>
             <div className="viewportMeta">
               <span>CRS: {project.meta.projectCrs}</span>
@@ -1129,26 +1000,12 @@ export default function App() {
               <span className={`badge saveBadge ${saveState}`}>{saveState === 'saved' ? 'ذخیره‌شده' : saveState === 'saving' ? 'در حال ذخیره...' : saveState === 'unsaved' ? 'ذخیره نشده' : 'خطای ذخیره'}</span>
             </div>
           </div>
-          <div
-            className={`viewport ${tool === 'pan' || panning ? 'panning' : ''}`}
-            ref={viewportRef}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerLeave={() => { if (panning) setPanning(null); }}
-            onDoubleClick={onDoubleClick}
-            onWheel={handleWheel}
-            tabIndex={0}
-            aria-label="نمای نقشه"
-          >
-            <canvas className="viewportCanvas" ref={canvasRef} aria-hidden="true" />
-            <svg className="viewportSvg" width={vpW} height={vpH} viewBox={`0 0 ${vpW} ${vpH}`}>
+</>} overlays={<>
               {renderVertexHandles()}
               {renderActiveCommand()}
               {renderSelectionBox()}
               {hoverSnap && (() => { const s = worldToScreen(hoverSnap.pt); return <g><circle cx={s.x} cy={s.y} r={6} fill="none" stroke="#9fe0ff" strokeWidth={1.2} /><line x1={s.x - 8} y1={s.y} x2={s.x + 8} y2={s.y} stroke="#9fe0ff" strokeWidth={1} /><line x1={s.x} y1={s.y - 8} x2={s.x} y2={s.y + 8} stroke="#9fe0ff" strokeWidth={1} /></g>; })()}
-            </svg>
-            <div className="viewportHint">
+</>} hint={<>
               {tool === 'select' && 'انتخاب: کلیک / کشیدن پنجره. Shift برای افزودن/حذف. drag روی راس برای ویرایش.'}
               {tool === 'pan' && 'جابجایی: drag کنید (یا دکمه وسط ماوس).'}
               {tool === 'line' && 'خط: کلیک برای نقاط، Enter/Space برای پایان، Esc برای لغو.'}
@@ -1159,93 +1016,11 @@ export default function App() {
               {tool === 'circle' && 'دایره: مرکز سپس شعاع.'}
               {tool === 'cutter' && 'برش پلیگون: حداقل ۳ نقطه ترسیم کنید، Enter/Space یا دوبار کلیک برای اجرا، Esc لغو.'}
               {activeCmd?.name === 'cutter' && <span className="badge">CUTTER: {activeCmd.points.length} نقطه</span>}
-            </div>
-          </div>
-        </section>
-
-        <aside className="rightPanel">
-          <div className="panelHeader"><div className="panelTitle">Properties</div></div>
-          <div className="propsBody">
-            <div className="propRow"><label>نام پروژه</label><input value={project.meta.name} onChange={e => { const name = e.target.value; const n = { ...projectRef.current, meta: { ...projectRef.current.meta, name, updatedAt: nowIso() } }; projectRef.current = n; setProject(n); scheduleSave(); }} onBlur={() => { upsertProjectIndex({ id: projectRef.current.meta.id, name: projectRef.current.meta.name, updatedAt: projectRef.current.meta.updatedAt }); }} /></div>
-            <div className="propRow"><label>CRS پروژه</label><input value={project.meta.projectCrs} onChange={e => { const v = e.target.value; const n = { ...projectRef.current, meta: { ...projectRef.current.meta, projectCrs: v, updatedAt: nowIso() } }; projectRef.current = n; setProject(n); scheduleSave(); }} /></div>
-            <div className="divider" />
-            {!selectedOne && selectedEntities.length === 0 && <div className="muted">موردی انتخاب نشده است.</div>}
-            {selectedEntities.length > 1 && <div className="muted">{selectedEntities.length} مورد انتخاب شده است.</div>}
-            {selectedOne && (
-              <>
-                <div className="propRow"><label>ID</label><input value={selectedOne.sourceId || selectedOne.id} readOnly /></div>
-                <div className="propRow"><label>نوع</label><input value={selectedOne.kind} readOnly /></div>
-                <div className="propRow"><label>لایه</label><input value={layersById.get(selectedOne.layerId)?.name || selectedOne.layerId} readOnly /></div>
-                <div className="propRow"><label>نام</label><PropertyInput key={selectedOne.id + ':name'} targetId={selectedOne.id} value={selectedOne.properties?.name ?? ''} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} onCommit={value => updateEntityProp(selectedOne.id, 'name', value)} /></div>
-                <div className="propRow"><label>source_id</label><input value={selectedOne.sourceId || ''} readOnly /></div>
-                <div className="propRow"><label>source_file</label><input value={selectedOne.sourceFile || ''} readOnly /></div>
-                <div className="divider" />
-                <div className="sectionTitle">ویژگی‌ها</div>
-                <div className="propList">
-                  {Object.entries(selectedOne.properties || {}).filter(([k]) => k !== 'name').map(([k, v]) => (
-                    <div className="propRow" key={k}>
-                      <label>{k}</label>
-                      <PropertyInput key={selectedOne.id + ':' + k} targetId={selectedOne.id} value={v} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} onCommit={value => updateEntityProp(selectedOne.id, k, value)} />
-                    </div>
-                  ))}
-                  {Object.keys(selectedOne.properties || {}).length === 0 && <div className="muted small">ویژگی‌ای ندارد.</div>}
-                </div>
-                <button className="btn smallBtn" onClick={() => { const key = prompt('نام ویژگی جدید:'); if (!key) return; updateEntityProp(selectedOne.id, key, ''); }}>+ افزودن ویژگی</button>
-                <div className="divider" />
-                <div className="sectionTitle">ویرایش هندسه</div>
-                <button className="btn smallBtn" onClick={moveSelectedVertices}>ویرایش عددی راس...</button>
-                <div className="muted small">برای ویرایش تعاملی: ابزار Select را فعال کنید و راس را بکشید.</div>
-              </>
-            )}
-          </div>
-        </aside>
+</>} />
+        <PropertiesPanel project={project} selectedOne={selectedOne} selectedEntities={selectedEntities} layersById={layersById} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} updateEntityProp={updateEntityProp} moveSelectedVertices={moveSelectedVertices} updateProjectName={updateProjectName} updateProjectCrs={updateProjectCrs} saveIndex={saveIndex} />
       </div>
 
-      <div className="bottomPanel">
-        <div className="cmdTabs">
-          <button className={`cmdTab ${cmdTab === 'commands' ? 'active' : ''}`} onClick={() => setCmdTab('commands')}>Command</button>
-          <button className={`cmdTab ${cmdTab === 'history' ? 'active' : ''}`} onClick={() => setCmdTab('history')}>History</button>
-          <button className={`cmdTab ${cmdTab === 'active' ? 'active' : ''}`} onClick={() => setCmdTab('active')}>Active</button>
-        </div>
-        <div className="cmdBody">
-          <div className="cmdLog" aria-live="polite">
-            {cmdTab === 'commands' && cmdLog.slice(-120).map((l, i) => <div key={i} className={`cmdLine ${l.kind || ''}`}>{l.text}</div>)}
-            {cmdTab === 'history' && opLog.slice(0, 120).map((l, i) => <div key={i} className="cmdLine"><span className="muted">{l.at}</span> {l.label}</div>)}
-            {cmdTab === 'active' && <div className="cmdLine">ابزار: {tool} | دستور فعال: {activeCmd?.name || '-'} | نقاط: {activeCmd?.points.length || 0} | Ortho: {project.settings.ortho ? 'ON' : 'OFF'}</div>}
-          </div>
-          <div className="cmdInputRow">
-            <span className="cmdPrompt">Command:</span>
-            <div className="cmdInputWrap">
-              <input ref={cmdInputRef} className="cmdInput" value={cmdText}
-                onChange={e => { setCmdText(e.target.value); setCmdPick(-1); }}
-                onFocus={() => setCmdFocus(true)} onBlur={() => setTimeout(() => setCmdFocus(false), 120)}
-                onKeyDown={e => {
-                  if (e.key === 'ArrowDown' && cmdSuggestions.length) { e.preventDefault(); setCmdPick(i => (i + 1) % cmdSuggestions.length); return; }
-                  if (e.key === 'ArrowUp' && cmdSuggestions.length) { e.preventDefault(); setCmdPick(i => i <= 0 ? cmdSuggestions.length - 1 : i - 1); return; }
-                  if (e.key === 'Tab' && cmdSuggestions.length) { e.preventDefault(); setCmdText(cmdSuggestions[Math.max(0, cmdPick)]); setCmdPick(-1); return; }
-                  if (e.key === 'Enter') { e.preventDefault(); const name = cmdPick >= 0 ? cmdSuggestions[cmdPick] : cmdText; runCommand(name); setCmdPick(-1); return; }
-                  if (e.key === 'Escape') { setCmdPick(-1); }
-                }}
-                placeholder="مثال: LINE, POLYLINE, ZOOM EXTENTS, UNDO..." aria-label="خط فرمان" aria-autocomplete="list" aria-expanded={cmdFocus && cmdSuggestions.length > 0} aria-controls="cmd-suggest" />
-              {cmdFocus && cmdSuggestions.length > 0 && (
-                <div className="cmdSuggest" id="cmd-suggest" role="listbox" aria-label="پیشنهاد دستورات">
-                  {cmdSuggestions.map((name, i) => (
-                    <button key={name} type="button" role="option" aria-selected={i === cmdPick} className={`cmdSuggestItem ${i === cmdPick ? 'active' : ''}`}
-                      onMouseDown={e => { e.preventDefault(); setCmdText(name); setCmdPick(-1); cmdInputRef.current?.focus(); }}>
-                      {name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <button className="btn smallBtn" onClick={() => runCommand(cmdText)}>اجرا</button>
-          </div>
-          <div className="cmdHints muted small">
-            میانبرها: V انتخاب، L خط، P پلی‌لاین، M جابجایی، G گرید، Ctrl+Z Undo، Ctrl+Y Redo، Delete حذف، Enter/Space پایان، Esc لغو. دستورات: LINE, POLYLINE, POLYGON, RECT, CIRCLE, QSELECT (QS), HIDE, ISOLATE, UNHIDE, END ISOLATION, ZOOM EXTENTS, UNDO, REDO, DELETE, EXPORT, SAVE
-          </div>
-        </div>
-      </div>
-
+      <CommandPanel cmdTab={cmdTab} setCmdTab={setCmdTab} cmdLog={cmdLog} opLog={opLog} tool={tool} activeCmd={activeCmd} project={project} cmdInputRef={cmdInputRef} cmdText={cmdText} setCmdText={setCmdText} cmdPick={cmdPick} setCmdPick={setCmdPick} cmdSuggestions={cmdSuggestions} cmdFocus={cmdFocus} setCmdFocus={setCmdFocus} runCommand={runCommand} />
       <div className="statusBar">
         <span>حالت: {statusMsg}</span>
         <span>ابزار: {tool}</span>
@@ -1275,48 +1050,7 @@ export default function App() {
         </div>
       )}
 
-      {modal?.type === 'quickSelect' && (
-        <Modal title="Quick Select — فیلتر انتخاب" onClose={() => setModal(null)}>
-          <div className="qsGrid">
-            <div className="propRow"><label>نوع عارضه</label><select aria-label="نوع عارضه" value={qsCriteria.entityType} onChange={e => qsSet({ entityType: e.target.value as QuickSelectCriteria['entityType'] })}>
-              <option value="all">همه (All)</option><option value="Point">Point</option><option value="LineString">LineString</option><option value="Polygon">Polygon</option><option value="MultiPolygon">MultiPolygon</option>
-            </select></div>
-            <div className="propRow"><label>لایه</label><select aria-label="لایه" value={qsCriteria.layerId} onChange={e => qsSet({ layerId: e.target.value })}>
-              <option value="all">همه لایه‌ها</option>{project.layers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select></div>
-            <div className="propRow"><label>محدوده لایه</label><select aria-label="محدوده لایه" value={qsCriteria.layerScope} onChange={e => qsSet({ layerScope: e.target.value as 'visible' | 'all' })}>
-              <option value="visible">فقط لایه‌های قابل‌مشاهده</option><option value="all">همه لایه‌ها (حتی مخفی)</option>
-            </select></div>
-            <div className="propRow"><label>محدوده موجودیت</label><select aria-label="محدوده موجودیت" value={qsCriteria.scope} onChange={e => qsSet({ scope: e.target.value as 'all' | 'selection' })}>
-              <option value="all">کل پروژه</option><option value="selection">انتخاب فعلی</option>
-            </select></div>
-            <div className="propRow"><label>رنگ</label><select aria-label="منبع رنگ" value={qsCriteria.colorMode} onChange={e => qsSet({ colorMode: e.target.value as QuickSelectCriteria['colorMode'], color: '' })}>
-              <option value="any">هر رنگی</option><option value="layer">رنگ لایه (ByLayer)</option><option value="entity">رنگ عارضه (properties.color)</option>
-            </select></div>
-            {qsCriteria.colorMode !== 'any' && <div className="propRow"><label>مقدار رنگ</label><select aria-label="مقدار رنگ" value={qsCriteria.color} onChange={e => qsSet({ color: e.target.value })}>
-              <option value="">انتخاب رنگ...</option>
-              {(qsCriteria.colorMode === 'layer' ? qsLayerColors : qsEntityColors).map(c => <option key={c} value={c}>{c}</option>)}
-            </select></div>}
-            <div className="propRow"><label>کلید ویژگی</label><input aria-label="کلید ویژگی" list="qs-keys" value={qsCriteria.propertyKey} placeholder="خالی = بدون فیلتر ویژگی" onChange={e => qsSet({ propertyKey: e.target.value })} />
-              <datalist id="qs-keys">{qsKeys.map(k => <option key={k} value={k} />)}</datalist></div>
-            <div className="propRow"><label>عملگر / مقدار</label><div className="qsInline">
-              <select aria-label="عملگر ویژگی" value={qsCriteria.propertyOperator} onChange={e => qsSet({ propertyOperator: e.target.value as QuickSelectCriteria['propertyOperator'] })}>
-                <option value="contains">شامل</option><option value="=">برابر (=)</option><option value="!=">مخالف (!=)</option><option value=">">بزرگتر (&gt;)</option><option value="<">کوچکتر (&lt;)</option>
-              </select>
-              <input aria-label="مقدار ویژگی" value={qsCriteria.propertyValue} placeholder="مقدار" onChange={e => qsSet({ propertyValue: e.target.value })} />
-            </div></div>
-            <label className="toggle qsCheck"><input type="checkbox" checked={qsCriteria.includeHidden} onChange={e => qsSet({ includeHidden: e.target.checked })} /> شامل عارضه‌های مخفی</label>
-          </div>
-          <div className="qsMatchCount" aria-live="polite">تطابق: <strong>{qsMatches.length.toLocaleString('fa-IR')}</strong> مورد | انتخاب فعلی: {selectedIds.length.toLocaleString('fa-IR')} مورد</div>
-          <div className="rowActions">
-            <button className="btn" onClick={() => applyQuick('replace')}>Replace (جایگزین)</button>
-            <button className="btn" onClick={() => applyQuick('add')}>Add (افزودن)</button>
-            <button className="btn" onClick={() => applyQuick('remove')}>Remove (حذف از انتخاب)</button>
-            <button className="btn" onClick={() => setModal(null)}>لغو</button>
-          </div>
-        </Modal>
-      )}
-
+      {modal?.type === 'quickSelect' && <QuickSelectDialog project={project} qsCriteria={qsCriteria} qsSet={qsSet} qsLayerColors={qsLayerColors} qsEntityColors={qsEntityColors} qsKeys={qsKeys} qsMatches={qsMatches} selectedIds={selectedIds} applyQuick={applyQuick} close={() => setModal(null)} />}
       {modal?.type === 'importReport' && (
         <Modal title="گزارش ورود فایل" onClose={() => setModal(null)}>
           <div className="report">
@@ -1426,56 +1160,6 @@ export default function App() {
           {(modal.unionedParts || 1) > 1 && <p className="muted small">نتیجه چندقطعه‌ای (MultiPolygon) است؛ ممکن است پلیگون‌ها جدا از هم بوده باشند.</p>}
         </Modal>
       )}
-    </div>
-  );
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const dialog = dialogRef.current;
-    const focusables = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') || []).filter(el => !el.hasAttribute('disabled'));
-    focusables()[0]?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCloseRef.current(); return; }
-      if (e.key !== 'Tab') return;
-      const list = focusables();
-      if (list.length === 0) { e.preventDefault(); return; }
-      const first = list[0], last = list[list.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => { window.removeEventListener('keydown', onKey, true); previous?.focus?.(); };
-  }, []);
-  return (
-    <div className="modalOverlay" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" ref={dialogRef}>
-        <div className="modalHeader">
-          <div className="modalTitle">{title}</div>
-          <button className="miniBtn" onClick={onClose} aria-label="بستن">×</button>
-        </div>
-        <div className="modalBody">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-function LayerRow({ layer, active, onActivate, onRename, onDelete, onToggle }: { layer: Layer; active: boolean; onActivate: () => void; onRename: () => void; onDelete: () => void; onToggle: (patch: Partial<Layer>) => void }) {
-  return (
-    <div className={`layerRow ${active ? 'active' : ''}`}>
-      <button className="layerName" onClick={onActivate} title="فعال کردن لایه">{layer.name}</button>
-      <div className="layerMeta" style={{ color: layer.color }}>■</div>
-      <input type="color" value={layer.color} aria-label={`رنگ لایه ${layer.name}`} title="رنگ لایه" onClick={e=>e.stopPropagation()} onChange={e=>onToggle({color:e.target.value})} style={{width:22,height:22,padding:1,border:0,background:'transparent',cursor:'pointer'}} />
-      <button className={`iconBtn ${layer.visible ? '' : 'off'}`} onClick={() => onToggle({ visible: !layer.visible })} aria-label={layer.visible ? 'مخفی کردن لایه' : 'نمایش لایه'} title={layer.visible ? 'مخفی کردن' : 'نمایش'}>{layer.visible ? '👁' : '🚫'}</button>
-      <button className={`iconBtn ${layer.frozen ? 'off' : ''}`} onClick={() => onToggle({ frozen: !layer.frozen })} aria-label={layer.frozen ? 'رفع فریز لایه' : 'فریز لایه'} title={layer.frozen ? 'رفع فریز' : 'فریز'}>❄</button>
-      <button className={`iconBtn ${layer.locked ? 'off' : ''}`} onClick={() => onToggle({ locked: !layer.locked })} aria-label={layer.locked ? 'باز کردن قفل لایه' : 'قفل کردن لایه'} title={layer.locked ? 'باز کردن قفل' : 'قفل'}>🔒</button>
-      <button className={`iconBtn ${layer.selectable ? '' : 'off'}`} onClick={() => onToggle({ selectable: !layer.selectable })} aria-label={layer.selectable ? 'غیرفعال کردن انتخاب لایه' : 'فعال کردن انتخاب لایه'} title={layer.selectable ? 'قابل انتخاب' : 'غیرقابل انتخاب'}>⌖</button>
-      <button className="iconBtn" onClick={onRename} aria-label="تغییر نام لایه" title="تغییر نام">✎</button>
-      <button className="iconBtn danger" onClick={onDelete} aria-label="حذف لایه" title="حذف">🗑</button>
     </div>
   );
 }

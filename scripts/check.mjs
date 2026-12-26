@@ -154,13 +154,10 @@ check('DXF supported entity conversion & unsupported reporting', () => {
   assert(r.report.errors.some(e => e.includes('تقریب')) || r.entities.some(e => e.properties._note), 'circle/arc approximation flagged');
 });
 
-// 4. Ortho constraint (extract from App.tsx)
+// 4. Ortho constraint (exercise the shared implementation)
+const ortho = await bundle(join(srcDir, 'lib', 'ortho.ts'), join(temp, 'ortho.mjs'));
 check('Ortho constrains to nearest horizontal/vertical', () => {
-  const src = readFileSync(join(srcDir, 'App.tsx'), 'utf8');
-  const m = src.match(/function applyOrtho[\s\S]*?\n\}/);
-  assert(m, 'applyOrtho present');
-  const js = m[0].replace(/:\s*WorldPt\s*\|\s*undefined/g, '').replace(/:\s*WorldPt/g, '').replace(/:\s*boolean/g, '');
-  const fn = new Function(js + '; return applyOrtho;')();
+  const fn = ortho.applyOrtho;
   assert(JSON.stringify(fn([0, 0], [10, 2], true)) === '[10,0]', 'horizontal');
   assert(JSON.stringify(fn([0, 0], [2, 10], true)) === '[0,10]', 'vertical');
   assert(JSON.stringify(fn([0, 0], [10, 2], false)) === '[10,2]', 'disabled leaves point');
@@ -269,11 +266,12 @@ check('Spatial index + cached geometry: snap vertex/endpoint/edge/intersection a
 
 // 8. Accessibility, command autocomplete, export validation guard (source checks)
 check('Modal restores focus; commands have autocomplete; export validates geometry', () => {
-  const src = readFileSync(join(srcDir, 'App.tsx'), 'utf8');
+  const src = readFileSync(join(srcDir, 'App.tsx'), 'utf8') + readFileSync(join(srcDir, 'components', 'Modal.tsx'), 'utf8') + readFileSync(join(srcDir, 'components', 'CommandPanel.tsx'), 'utf8') + readFileSync(join(srcDir, 'components', 'Viewport.tsx'), 'utf8');
+  const registry = readFileSync(join(srcDir, 'commands', 'registry.ts'), 'utf8');
   assert(/previous\?\.focus\?\.\(\)/.test(src) && /onKey, true/.test(src), 'modal restores focus and traps Tab/Escape');
-  assert(/CMD_SUGGESTIONS/.test(src) && /aria-autocomplete="list"/.test(src), 'command autocomplete present');
+  assert(/commandSuggestions/.test(src) && /aria-autocomplete="list"/.test(src) && /suggestions =/.test(registry), 'command autocomplete present');
   assert(/guardExport\(\)/.test(src) && /validateProjectGeometry\(projectRef\.current\)/.test(src), 'export validates geometry');
-  assert(/END ISOLATION/.test(src) && /QSELECT/.test(src) && /END ISOLATION/.test(src), 'Quick Select / End Isolation commands advertised');
+  assert(/END ISOLATION/.test(registry) && /QSELECT/.test(registry), 'Quick Select / End Isolation commands advertised');
   assert(/<canvas className="viewportCanvas"/.test(src) && /rendererRef\.current!\.render/.test(src), 'canvas static renderer wired');
   assert(/saveDraftAsync\(projectRef\.current\)/.test(src) && /scheduleSave\(/.test(src), 'async IndexedDB autosave wired');
 });
@@ -368,7 +366,7 @@ check('Quick Select filters type/layer/color/property/scope and Replace/Add/Remo
   assert(qs.applyQuickSelection(['b'], ['a', 'c'], 'add').join(',') === 'b,a,c', 'Add');
   assert(qs.applyQuickSelection(['a', 'b'], ['b', 'c'], 'remove').join(',') === 'a', 'Remove');
   assert(qs.distinctPropertyKeys(project.entities).includes('shop_id'), 'distinct property keys');
-  const app = readFileSync(join(srcDir, 'App.tsx'), 'utf8');
+  const app = readFileSync(join(srcDir, 'App.tsx'), 'utf8') + readFileSync(join(srcDir, 'components', 'QuickSelectDialog.tsx'), 'utf8');
   assert(/quickSelectMatches\(project, qsCriteria, selectedIds\)/.test(app) && /تطابق:/.test(app), 'live match count in Quick Select dialog');
 });
 
@@ -452,6 +450,8 @@ check('Editor has no survey write calls and health keeps surveyWriteAccess:false
 
 const { runPhase1Checks } = await import('./phase1-checks.mjs');
 await runPhase1Checks({ check, assert, io, bundle, srcDir, temp, join });
+const { checkRegistry } = await import('./registry-checks.mjs');
+await checkRegistry({ check, assert, bundle, srcDir, temp, join });
 rmSync(temp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

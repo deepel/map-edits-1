@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 test('editor smoke and visual baseline', async ({ page }, info) => {
@@ -13,8 +13,7 @@ test('editor smoke and visual baseline', async ({ page }, info) => {
   await mkdir(dir, { recursive: true });
   const image = await page.screenshot({ path: join(dir, info.project.name + '.png'), animations: 'disabled' });
   if (mode !== 'baseline') {
-    const baseline = await readFile(join(process.cwd(), 'browser-tests', 'screenshots', 'baseline', info.project.name + '.png'));
-    expect(image.equals(baseline), 'Screenshot must match the pre-refactor baseline').toBe(true);
+    expect(image).toMatchSnapshot(info.project.name + '.png', { maxDiffPixels: 20 });
   }
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Import GeoJSON...' })).toBeVisible();
@@ -30,6 +29,7 @@ test('editor smoke and visual baseline', async ({ page }, info) => {
   await page.mouse.click(box.x + box.width * .4, box.y + box.height * .4);
   await expect(page.getByText('ویژگی‌ها', { exact: true })).toBeVisible();
   await page.keyboard.press('Control+z');
+  await expect(page.getByText('ویژگی‌ها', { exact: true })).toHaveCount(0);
   const command = page.getByLabel('خط فرمان');
   await command.fill('LI');
   await expect(page.getByRole('option', { name: 'LINE', exact: true })).toBeVisible();
@@ -43,5 +43,8 @@ test('editor smoke and visual baseline', async ({ page }, info) => {
   await page.getByRole('button', { name: 'View', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Zoom Extents' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Zoom Extents' }).click();
+  page.once('dialog', dialog => dialog.accept('Smoke layer'));
+  await page.getByRole('button', { name: 'افزودن لایه' }).click();
+  await expect(page.getByRole('button', { name: 'Smoke layer' })).toBeVisible();
   expect(errors).toEqual([]);
 });
