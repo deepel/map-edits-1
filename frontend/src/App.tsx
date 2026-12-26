@@ -6,6 +6,7 @@ import polygonClipping from 'polygon-clipping';
 import { downloadBlob, exportProjectAsGeoJson, exportProjectAsZip, importDxfText, validateEditorEntity, validateProjectGeometry, type ImportReport } from './lib/io';
 import { hasCorruptDraft, listVersionsAsync, loadDraft, loadDraftAsync, loadProjectsIndex, saveDraftAsync, saveVersionAsync, upsertProjectIndex, type SavedVersion } from './lib/storage';
 import { draftProject, editEntities, editLayers, patchEntity, patchLayer, pushHistory, type HistoryState } from './lib/history';
+import { moveVertex, flatVertexAddress } from './lib/vertexEdit';
 import { entityHitFast, layerFlags, selectedBoxIds, snapPointFast, worldBBoxOfIds } from './lib/spatial';
 import { applyQuickSelection, defaultQuickSelectCriteria, distinctPropertyKeys, quickSelectMatches, type QsAction, type QuickSelectCriteria } from './lib/quickSelect';
 import { ViewportRenderer, type ViewState } from './lib/viewportRenderer';
@@ -438,15 +439,9 @@ export default function App() {
       const layer = n.layers.find(l => l.id === ent.layerId);
       if (layer?.locked || layer?.frozen) return;
       const ll = worldToLonLat(worldRaw[0], worldRaw[1], n.meta.projectCrs);
-      if (ent.kind === 'Point') ent.coordinates = [ll[0], ll[1]];
-      else if (ent.kind === 'LineString') { const arr = (ent.coordinates as number[][]).slice(); arr[vertexDrag.vertexIndex] = [ll[0], ll[1]]; ent.coordinates = arr; }
-      else if (ent.kind === 'Polygon') {
-        const rings = (ent.coordinates as number[][][]).map(r => r.slice());
-        let k = vertexDrag.vertexIndex;
-        for (const ring of rings) { if (k < ring.length) { ring[k] = [ll[0], ll[1]]; if (k === 0) ring[ring.length - 1] = [ll[0], ll[1]]; if (k === ring.length - 1) ring[0] = [ll[0], ll[1]]; break; } k -= ring.length; }
-        ent.coordinates = rings;
-      }
-      ent.updatedAt = nowIso();
+      const idx = n.entities.findIndex(x => x.id === ent.id);
+      n.entities = n.entities.slice();
+      n.entities[idx] = { ...moveVertex(ent, vertexDrag.partIndex, vertexDrag.vertexIndex, ll), updatedAt: nowIso() };
       projectRef.current = n; setProject(n);
       return;
     }
@@ -897,10 +892,9 @@ export default function App() {
     const yStr = prompt('Y جدید (world):', String(flat[idx][1])); if (yStr == null) return;
     const nx = Number(xStr), ny = Number(yStr); if (!Number.isFinite(nx) || !Number.isFinite(ny)) { log('مختصات نامعتبر.', 'err'); return; }
     const ll = worldToLonLat(nx, ny, project.meta.projectCrs);
-    const candidate: EditorEntity = JSON.parse(JSON.stringify(e));
-    if (candidate.kind === 'Point') candidate.coordinates = [ll[0], ll[1]];
-    else if (candidate.kind === 'LineString') { const arr = [...(candidate.coordinates as number[][])]; arr[idx] = [ll[0], ll[1]]; candidate.coordinates = arr; }
-    else if (candidate.kind === 'Polygon') { const rings = JSON.parse(JSON.stringify(candidate.coordinates)); let k = idx; for (const ring of rings) { if (k < ring.length) { ring[k] = [ll[0], ll[1]]; if (k === 0) ring[ring.length - 1] = [ll[0], ll[1]]; if (k === ring.length - 1) ring[0] = [ll[0], ll[1]]; break; } k -= ring.length; } candidate.coordinates = rings; }
+    const address = flatVertexAddress(e, idx);
+    if (!address) { log('شماره رأس نامعتبر است.', 'err'); return; }
+    const candidate = moveVertex(e, address.partIndex, address.vertexIndex, ll);
     const issues = validateEditorEntity(candidate, project.meta.projectCrs);
     if (issues.length > 0) { log(`ویرایش راس رد شد: ${issues.join('؛ ')}`, 'err'); return; }
     commit(d => patchEntity(d, e.id, { coordinates: candidate.coordinates }), 'ویرایش راس (عددی)');

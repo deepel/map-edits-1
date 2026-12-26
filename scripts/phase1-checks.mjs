@@ -1,4 +1,17 @@
-export async function runPhase1Checks({ check, assert, io }) {
+export async function runPhase1Checks({ check, assert, io, bundle, srcDir, temp, join }) {
+  const vertex = await bundle(join(srcDir, 'lib', 'vertexEdit.ts'), join(temp, 'vertex.mjs'));
+  check('Dragging and numeric editing target the correct polygon and multipolygon ring', () => {
+    const outer = [[0,0],[10,0],[10,10],[0,0]], hole = [[2,2],[4,2],[4,4],[2,2]];
+    for (const [kind, coordinates, part] of [
+      ['Polygon', [outer,hole], 1], ['MultiPolygon', [[outer,hole],[outer,hole]], 3]
+    ]) {
+      const e = { kind, coordinates };
+      const changed = vertex.moveVertex(e, part, 0, [2.5,2.5]);
+      const rings = kind === 'Polygon' ? changed.coordinates : changed.coordinates[1];
+      assert(rings[1][0][0] === 2.5 && rings[1].at(-1)[0] === 2.5, 'hole closure updated');
+      assert(rings[0][0][0] === 0 && hole[0][0] === 2, 'outer ring and original unchanged');
+    }
+  });
   const dxf = records => ['0','SECTION','2','ENTITIES', ...records, '0','ENDSEC','0','EOF'].join('\n');
   check('DXF bulges are tessellated in source coordinates and retained', () => {
     for (const records of [
