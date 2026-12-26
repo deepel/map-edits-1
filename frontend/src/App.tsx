@@ -7,6 +7,7 @@ import { downloadBlob, exportProjectAsGeoJson, exportProjectAsZip, importDxfText
 import { hasCorruptDraft, listVersionsAsync, loadDraft, loadDraftAsync, loadProjectsIndex, saveDraftAsync, saveVersionAsync, upsertProjectIndex, type SavedVersion } from './lib/storage';
 import { draftProject, editEntities, editLayers, patchEntity, patchLayer, pushHistory, type HistoryState } from './lib/history';
 import { moveVertex, flatVertexAddress } from './lib/vertexEdit';
+import { PropertyInput } from './PropertyInput';
 import { entityHitFast, layerFlags, selectedBoxIds, snapPointFast, worldBBoxOfIds } from './lib/spatial';
 import { applyQuickSelection, defaultQuickSelectCriteria, distinctPropertyKeys, quickSelectMatches, type QsAction, type QuickSelectCriteria } from './lib/quickSelect';
 import { ViewportRenderer, type ViewState } from './lib/viewportRenderer';
@@ -50,6 +51,8 @@ export default function App() {
   const [tool, setTool] = useState<Tool>('select');
   const [activeCmd, setActiveCmd] = useState<CommandState | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
   const [shopPointId, setShopPointId] = useState<string | null>(null);
   const [hoverSnap, setHoverSnap] = useState<{pt:WorldPt;label?:string}|null>(null);
   const [cmdText, setCmdText] = useState('');
@@ -617,6 +620,7 @@ export default function App() {
       const clone = JSON.parse(JSON.stringify(e)) as EditorEntity;
       clone.id = uid('ent'); clone.createdAt = nowIso(); clone.updatedAt = nowIso();
       clone.sourceId = undefined; clone.properties = { ...clone.properties };
+      if (clone.dxfPolyline) clone.dxfPolyline = { ...clone.dxfPolyline, valid: false };
       const shift = (c: number[]) => { const w = projectToWorld(c[0], c[1], project.meta.projectCrs); const ll = worldToLonLat(w[0] + offset, w[1] + offset, project.meta.projectCrs); return [ll[0], ll[1]]; };
       if (clone.kind === 'Point') clone.coordinates = shift(clone.coordinates as number[]);
       else if (clone.kind === 'LineString') clone.coordinates = (clone.coordinates as number[][]).map(shift);
@@ -701,7 +705,7 @@ export default function App() {
             if (!outer || outer.length < 4) continue;
             const area = polygonAreaWorld(outer as WorldPt[]);
             if (!(area > 0.000001)) continue;
-            const cand: EditorEntity = { ...e, id: uid('ent'), coordinates: fromWorldPoly(piece) as any, properties: { ...e.properties }, sourceId: undefined, createdAt: nowIso(), updatedAt: nowIso() };
+            const cand: EditorEntity = { ...e, id: uid('ent'), coordinates: fromWorldPoly(piece) as any, ...(e.dxfPolyline ? { dxfPolyline: { ...e.dxfPolyline, valid: false } } : {}), properties: { ...e.properties }, sourceId: undefined, createdAt: nowIso(), updatedAt: nowIso() };
             if (validateEditorEntity(cand, crs).length > 0) continue;
             newEnts.push(cand);
           }
@@ -1171,16 +1175,16 @@ export default function App() {
                 <div className="propRow"><label>ID</label><input value={selectedOne.sourceId || selectedOne.id} readOnly /></div>
                 <div className="propRow"><label>نوع</label><input value={selectedOne.kind} readOnly /></div>
                 <div className="propRow"><label>لایه</label><input value={layersById.get(selectedOne.layerId)?.name || selectedOne.layerId} readOnly /></div>
-                <div className="propRow"><label>نام</label><input value={String(selectedOne.properties?.name ?? '')} onChange={e => updateEntityName(selectedOne.id, e.target.value)} /></div>
+                <div className="propRow"><label>نام</label><PropertyInput key={selectedOne.id + ':name'} targetId={selectedOne.id} value={selectedOne.properties?.name ?? ''} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} onCommit={value => updateEntityProp(selectedOne.id, 'name', value)} /></div>
                 <div className="propRow"><label>source_id</label><input value={selectedOne.sourceId || ''} readOnly /></div>
                 <div className="propRow"><label>source_file</label><input value={selectedOne.sourceFile || ''} readOnly /></div>
                 <div className="divider" />
                 <div className="sectionTitle">ویژگی‌ها</div>
                 <div className="propList">
-                  {Object.entries(selectedOne.properties || {}).map(([k, v]) => (
+                  {Object.entries(selectedOne.properties || {}).filter(([k]) => k !== 'name').map(([k, v]) => (
                     <div className="propRow" key={k}>
                       <label>{k}</label>
-                      <input value={typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')} onChange={e => updateEntityProp(selectedOne.id, k, e.target.value)} />
+                      <PropertyInput key={selectedOne.id + ':' + k} targetId={selectedOne.id} value={v} getSelectedId={() => selectedIdsRef.current.length === 1 ? selectedIdsRef.current[0] : null} onCommit={value => updateEntityProp(selectedOne.id, k, value)} />
                     </div>
                   ))}
                   {Object.keys(selectedOne.properties || {}).length === 0 && <div className="muted small">ویژگی‌ای ندارد.</div>}

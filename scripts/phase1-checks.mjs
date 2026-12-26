@@ -1,5 +1,16 @@
 export async function runPhase1Checks({ check, assert, io, bundle, srcDir, temp, join }) {
   const vertex = await bundle(join(srcDir, 'lib', 'vertexEdit.ts'), join(temp, 'vertex.mjs'));
+  const prop = await bundle(join(srcDir, 'lib', 'propertyEdit.ts'), join(temp, 'prop.mjs'));
+  check('Typed property edits validate, cancel and stay bound to the original selection', () => {
+    assert(prop.parsePropertyInput(2, '3').value === 3, 'number preserved');
+    assert(prop.parsePropertyInput(true, 'false').value === false, 'boolean preserved');
+    assert(prop.parsePropertyInput({}, '{"a":1}').value.a === 1, 'object preserved');
+    assert(!prop.parsePropertyInput(2, 'no').ok, 'invalid number rejected');
+    assert(!prop.parsePropertyInput({}, '{').ok, 'invalid JSON rejected');
+    assert(!prop.finishPropertyEdit('a', 'b', 1, '2').changed, 'selection change cancels');
+    assert(!prop.finishPropertyEdit('a', 'a', 1, '2', true).changed, 'escape cancels');
+    assert(!prop.finishPropertyEdit('a', 'a', 1, '1').changed, 'unchanged no undo');
+  });
   check('Dragging and numeric editing target the correct polygon and multipolygon ring', () => {
     const outer = [[0,0],[10,0],[10,10],[0,0]], hole = [[2,2],[4,2],[4,4],[2,2]];
     for (const [kind, coordinates, part] of [
